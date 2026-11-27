@@ -29,7 +29,7 @@ const DYNAMIC = {
   "astatus.": ["received", "shortlisted", "interview", "rejected", "hired"],
   "role.": ["hr", "employee"],
   "boot.": ["runtime", "bundle", "django", "database"],
-  "feature.": ["employees", "leaves", "contracts", "payroll", "attendance", "recruitment", "dashboard", "security"].flatMap((k) => [k, k + "_text"]),
+  "feature.": ["rh", "paie", "facturation", "comptabilite", "temps", "absences", "pilotage", "securite"].flatMap((k) => [k, k + "_text"]),
   "slip.": ["bonus", "advance"],
 };
 

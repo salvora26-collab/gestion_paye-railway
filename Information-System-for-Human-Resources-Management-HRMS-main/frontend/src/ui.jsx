@@ -195,7 +195,7 @@ export function useConfirm() {
 }
 
 /* ------------------------------------------------------------------ badges, avatars */
-const COLORS = ["#4169e1", "#0891b2", "#7c3aed", "#db2777", "#059669", "#d97706", "#dc2626", "#4f46e5", "#0d9488", "#9333ea"];
+const COLORS = ["#059669", "#14b8a6", "#7c3aed", "#db2777", "#059669", "#d97706", "#dc2626", "#c026d3", "#0d9488", "#9333ea"];
 export function Avatar({ first = "", last = "", size }) {
   const n = (first + last).split("").reduce((a, c) => a + c.charCodeAt(0), 0);
   return (

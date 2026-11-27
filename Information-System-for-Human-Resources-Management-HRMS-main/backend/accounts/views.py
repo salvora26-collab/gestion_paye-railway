@@ -26,19 +26,18 @@ logger = logging.getLogger("hrms.accounts")
 
 def user_payload(user):
     emp = user.employee
-    role = user.role
-    # L'ancien rôle "hr" reste accepté par les anciens clients.
-    if role == User.Role.HR_MANAGER:
-        role = "hr"
     return {
         "id": user.id,
         "email": user.email,
         "first_name": user.first_name,
         "last_name": user.last_name,
-        "role": role,
+        "role": user.role,
         "role_code": user.role,
         "company_id": user.company_id,
         "company": user.company.legal_name if user.company else None,
+        "is_company_leader": user.is_company_leader,
+        "company_leader_profile_id": user.company_leader_profile_id,
+        "company_leader_id": user.company_leader_id,
         "must_change_password": user.must_change_password,
         "employee": None
         if emp is None
@@ -139,6 +138,7 @@ class CompanyListCreateView(APIView):
             qs = Company.objects.filter(pk=user.company_id)
         else:
             return Response({"detail": "Non autorisé.", "code": "forbidden"}, status=status.HTTP_403_FORBIDDEN)
+        qs = qs.prefetch_related("leaders__user")
         return Response(CompanySerializer(qs, many=True, context={"request": request}).data)
 
     def post(self, request):
@@ -249,14 +249,6 @@ class CompanyLeaderListCreateView(APIView):
         qs = CompanyLeader.objects.filter(company=company)
         return Response(CompanyLeaderSerializer(qs, many=True).data)
 
-    def post(self, request, company_pk):
-        company = self._company(request, company_pk)
-        ser = CompanyLeaderSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
-        ser.save(company=company)
-        logger.info("Company leader added for %s (by %s)", company.legal_name, request.user.email)
-        return Response(ser.data, status=status.HTTP_201_CREATED)
-
 
 class CompanyLeaderDetailView(APIView):
     permission_classes = [IsAuthenticated]
@@ -274,18 +266,9 @@ class CompanyLeaderDetailView(APIView):
         company = self._company(request, company_pk)
         return get_object_or_404(CompanyLeader, pk=pk, company=company)
 
-    def patch(self, request, company_pk, pk):
+    def get(self, request, company_pk, pk):
         leader = self._leader(request, company_pk, pk)
-        ser = CompanyLeaderSerializer(leader, data=request.data, partial=True)
-        ser.is_valid(raise_exception=True)
-        ser.save()
-        return Response(ser.data)
-
-    def delete(self, request, company_pk, pk):
-        leader = self._leader(request, company_pk, pk)
-        leader.delete()
-        logger.info("Company leader deleted: %s (by %s)", pk, request.user.email)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response(CompanyLeaderSerializer(leader).data)
 
 
 # --------------------------------------------------------------------------- utilisateurs
@@ -303,7 +286,9 @@ class UserListCreateView(APIView):
     permission_classes = [IsAuthenticated, CanManageCompanyUsers]
 
     def get(self, request):
-        qs = _user_queryset(request).select_related("company", "employee")
+        qs = _user_queryset(request).select_related(
+            "company", "employee", "company_leader", "company_leader_profile"
+        )
         return Response(UserSerializer(qs, many=True).data)
 
     def post(self, request):
@@ -358,12 +343,17 @@ class UserDeactivateView(APIView):
         requester = request.user
         obj = get_object_or_404(User, pk=pk)
         if requester.is_super_admin or requester.is_superuser:
-            pass
+            if obj.is_superuser and obj.is_active and not User.objects.filter(
+                is_superuser=True, is_active=True
+            ).exclude(pk=obj.pk).exists():
+                return Response(
+                    {"detail": "Impossible de désactiver le dernier superutilisateur actif.",
+                     "code": "last_super_admin"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         elif requester.is_company_admin:
             if obj.company_id != requester.company_id:
                 return Response({"detail": "Non autorisé.", "code": "forbidden"}, status=status.HTTP_403_FORBIDDEN)
-            if obj.pk != requester.pk and obj.role in (User.Role.SUPER_ADMIN, User.Role.COMPANY_ADMIN):
-                return Response({"detail": "Rôle non gérable.", "code": "forbidden"}, status=status.HTTP_403_FORBIDDEN)
             if obj.pk == requester.pk:
                 admins = User.objects.filter(company_id=requester.company_id, role=User.Role.COMPANY_ADMIN,
                                              is_active=True).exclude(pk=requester.pk)
@@ -372,6 +362,10 @@ class UserDeactivateView(APIView):
                         {"detail": "Impossible de se désactiver : vous êtes le dernier administrateur de l'entreprise.",
                          "code": "last_admin"},
                         status=status.HTTP_400_BAD_REQUEST)
+            elif obj.role in (User.Role.SUPER_ADMIN, User.Role.COMPANY_ADMIN):
+                if not requester.can_manage_company_manager(obj):
+                    return Response({"detail": "Rôle non gérable.", "code": "forbidden"},
+                                    status=status.HTTP_403_FORBIDDEN)
         else:
             return Response({"detail": "Non autorisé.", "code": "forbidden"}, status=status.HTTP_403_FORBIDDEN)
         obj.is_active = False
@@ -389,7 +383,11 @@ class UserActivateView(APIView):
         if not (requester.is_super_admin or requester.is_superuser):
             if not requester.is_company_admin or obj.company_id != requester.company_id:
                 return Response({"detail": "Non autorisé.", "code": "forbidden"}, status=status.HTTP_403_FORBIDDEN)
-            if not requester.can_manage_user(obj):
+            if obj.role == User.Role.COMPANY_ADMIN:
+                if not requester.can_manage_company_manager(obj):
+                    return Response({"detail": "Rôle non gérable.", "code": "forbidden"},
+                                    status=status.HTTP_403_FORBIDDEN)
+            elif not requester.can_manage_user(obj):
                 return Response({"detail": "Rôle non gérable.", "code": "forbidden"}, status=status.HTTP_403_FORBIDDEN)
         obj.is_active = True
         obj.save()

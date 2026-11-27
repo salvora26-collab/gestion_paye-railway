@@ -46,11 +46,6 @@ class IsEmployee(BasePermission):
         return bool(request.user and request.user.is_authenticated and request.user.is_employee_role)
 
 
-class IsAuditor(BasePermission):
-    def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated and request.user.is_auditor)
-
-
 class CanManageHR(BasePermission):
     """Write access: super/tenant admins and HR managers. All mutations are tenant filtered."""
 
@@ -66,14 +61,11 @@ class CanManageHR(BasePermission):
                 or user.is_hr_manager
                 or user.is_payroll_manager
                 or user.is_manager
-                or user.is_auditor
                 or user.is_employee_role
-                or getattr(user, "role", None) == "hr"
             )
         return bool(
             user.is_company_admin
             or user.is_hr_manager
-            or getattr(user, "role", None) == "hr"
             or getattr(user, "is_hr", False)
         )
 
@@ -88,10 +80,8 @@ class CanManagePayroll(BasePermission):
         if user.is_super_admin or user.is_superuser:
             return True
         if request.method in SAFE_METHODS:
-            return bool(user.is_company_admin or user.is_hr_manager or getattr(user, "role", None) == "hr"
-                        or user.is_payroll_manager)
-        return bool(user.is_company_admin or user.is_hr_manager or getattr(user, "role", None) == "hr"
-                    or user.is_payroll_manager)
+            return bool(user.is_company_admin or user.is_hr_manager or user.is_payroll_manager)
+        return bool(user.is_company_admin or user.is_hr_manager or user.is_payroll_manager)
 
 
 class CanManageCompany(BasePermission):

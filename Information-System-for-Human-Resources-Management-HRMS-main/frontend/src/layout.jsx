@@ -3,22 +3,21 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Briefcase, Building2, CalendarCheck, CalendarDays, CheckCircle2, Circle, Clock, FileSignature, FileText, Home,
-  KeyRound, LayoutDashboard, Loader2, LogOut, Menu, Moon, Sun, UserRound, Users, Wallet,
+  KeyRound, LayoutDashboard, Loader2, LogOut, Menu, Moon, Sun, UserRound, Users, Wallet, FileText as FileTextIcon,
+  CreditCard, Send, Plus,
 } from "lucide-react";
 import { api } from "./api.js";
-import { useAuth } from "./auth.jsx";
+import { homeFor, useAuth } from "./auth.jsx";
 import { onDemoProgress, resetDemo } from "./demo/bridge.js";
 import { useI18n } from "./i18n.jsx";
 import { Avatar, useConfirm, useToast } from "./ui.jsx";
-
-export const GITHUB_URL = "https://github.com/yassinedache/Information-System-for-Human-Resources-Management-HRMS";
 
 export function Brand({ to = "/" }) {
   const { t } = useI18n();
   return (
     <Link to={to} className="brand" style={{ textDecoration: "none" }}>
       <span className="logo"><Users size={19} /></span>
-      <span>HRMS<small>{t("brand.tagline")}</small></span>
+      <span>SALVORA<small>{t("brand.tagline")}</small></span>
     </Link>
   );
 }
@@ -120,10 +119,9 @@ export function PublicLayout() {
       <header className="pub-nav">
         <Brand />
         <nav>
-          <Link className="btn ghost sm hide-sm" to="/#jobs">{t("nav.jobs")}</Link>
           <LangTheme />
           {user ? (
-            <Link className="btn primary sm" to={user.role === "hr" ? "/hr" : "/me"}>{t("nav.my_space")}</Link>
+            <Link className="btn primary sm" to={homeFor(user)}>{t("nav.my_space")}</Link>
           ) : (
             <Link className="btn primary sm" to="/login">{t("nav.login")}</Link>
           )}
@@ -133,11 +131,7 @@ export function PublicLayout() {
       <footer className="footer">
         <div className="wrap">
           <div>
-            <b>HRMS</b> · {t("footer.project")}<br />
-            {t("footer.team")}
-          </div>
-          <div>
-            <a href={GITHUB_URL} target="_blank" rel="noreferrer">{t("footer.source")}</a>
+            <b>SALVORA</b> · {t("footer.project")}
           </div>
         </div>
       </footer>
@@ -161,7 +155,7 @@ function useCounts(isHR, pathname) {
 
 export function AppShell() {
   const { t } = useI18n();
-  const { user, isHR, isCompanyAdmin, logout } = useAuth();
+  const { user, isHR, isCompanyAdmin, isSuperAdmin, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   const navigate = useNavigate();
@@ -181,7 +175,7 @@ export function AppShell() {
     ["group", t("nav.g_pay")],
     ["/hr/payroll", t("nav.payroll"), Wallet],
     ["/hr/recruitment", t("nav.recruitment"), Briefcase, false, counts.applications],
-    ...(isCompanyAdmin ? [["/hr/accounts", t("nav.accounts"), Users]] : []),
+    ...(isCompanyAdmin || isSuperAdmin ? [["/hr/accounts", t("nav.accounts"), Users]] : []),
   ];
   const meNav = [
     ["group", t("nav.g_me")],
@@ -235,3 +229,5 @@ export function AppShell() {
     </div>
   );
 }
+
+

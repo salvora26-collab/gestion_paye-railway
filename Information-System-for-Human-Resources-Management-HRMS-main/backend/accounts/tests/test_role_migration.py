@@ -32,3 +32,39 @@ class RoleMergeMigrationTests(TransactionTestCase):
             MigratedUser.objects.get(pk=user.pk).role,
             "payroll_manager",
         )
+
+
+class RemovedRoleMigrationTests(TransactionTestCase):
+    migrate_from = ("accounts", "0007_alter_companyleader_options")
+    migrate_to = ("accounts", "0008_alter_user_role")
+
+    def test_removed_roles_are_mapped_to_replacement_roles(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate([self.migrate_from])
+        old_apps = executor.loader.project_state([self.migrate_from]).apps
+        Company = old_apps.get_model("accounts", "Company")
+        User = old_apps.get_model("accounts", "User")
+
+        company = Company.objects.create(legal_name="Removed role migration")
+        legacy_hr = User.objects.create(
+            username="legacy.hr@example.test",
+            email="legacy.hr@example.test",
+            password="!",
+            role="hr",
+            company=company,
+        )
+        auditor = User.objects.create(
+            username="auditor@example.test",
+            email="auditor@example.test",
+            password="!",
+            role="auditor",
+            company=company,
+        )
+
+        executor = MigrationExecutor(connection)
+        executor.migrate([self.migrate_to])
+        new_apps = executor.loader.project_state([self.migrate_to]).apps
+        MigratedUser = new_apps.get_model("accounts", "User")
+
+        self.assertEqual(MigratedUser.objects.get(pk=legacy_hr.pk).role, "hr_manager")
+        self.assertEqual(MigratedUser.objects.get(pk=auditor.pk).role, "employee")

@@ -1,8 +1,8 @@
-/* HRMS: the royal-blue look of the 2025 version (white sidebar, blue active item, white cards), with a dark theme. */
+/* HRMS: deep teal brand theme, with a dark theme. */
 :root {
-  --primary: #4169e1;
-  --primary-hover: #3558c4;
-  --primary-soft: rgba(65, 105, 225, 0.1);
+  --primary: #059669;
+  --primary-hover: #047857;
+  --primary-soft: rgba(5, 150, 105, 0.1);
   --bg: #f5f6fa;
   --surface: #ffffff;
   --surface-2: #f8fafc;
@@ -15,8 +15,8 @@
   --danger-soft: rgba(220, 38, 38, 0.1);
   --warning: #b45309;
   --warning-soft: rgba(217, 119, 6, 0.13);
-  --info: #0369a1;
-  --info-soft: rgba(3, 105, 161, 0.1);
+  --info: #059669;
+  --info-soft: rgba(5, 150, 105, 0.1);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
   --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.18);
   --radius: 12px;
@@ -24,9 +24,9 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --primary: #6b8cff;
-  --primary-hover: #5577f0;
-  --primary-soft: rgba(107, 140, 255, 0.16);
+  --primary: #059669;
+  --primary-hover: #047857;
+  --primary-soft: rgba(5, 150, 105, 0.3);
   --bg: #0f1420;
   --surface: #171e2d;
   --surface-2: #1d2536;
@@ -39,8 +39,8 @@
   --danger-soft: rgba(248, 113, 113, 0.14);
   --warning: #fbbf24;
   --warning-soft: rgba(251, 191, 36, 0.14);
-  --info: #7dd3fc;
-  --info-soft: rgba(125, 211, 252, 0.13);
+  --info: #059669;
+  --info-soft: rgba(5, 150, 105, 0.3);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
   color-scheme: dark;
@@ -196,7 +196,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 .toolbar .search { flex: 1; min-width: 200px; max-width: 360px; }
 
 /* ------------------------------------------------------------------ demo banner, boot */
-.demo-banner { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: linear-gradient(90deg, #1e3a8a, var(--primary)); color: #fff;
+.demo-banner { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: linear-gradient(90deg, #173f45, var(--primary)); color: #fff;
   font-size: 0.85rem; flex-wrap: wrap; justify-content: center; text-align: center; }
 .demo-banner button { background: rgba(255, 255, 255, 0.18); border: 1px solid rgba(255, 255, 255, 0.35); color: #fff; border-radius: 6px; padding: 3px 10px; cursor: pointer; font-weight: 600; font-size: 0.8rem; }
 .demo-banner button:hover { background: rgba(255, 255, 255, 0.3); }
@@ -307,8 +307,8 @@ a.job:hover { transform: translateY(-2px); border-color: var(--primary); text-de
 
 /* ------------------------------------------------------------------ payslip (printable) */
 .payslip { background: #fff; color: #111827; padding: 26px; border-radius: 8px; border: 1px solid #e5e7eb; font-size: 0.9rem; }
-.payslip header { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #4169e1; padding-bottom: 12px; margin-bottom: 14px; flex-wrap: wrap; }
-.payslip h2 { color: #4169e1; font-size: 1.25rem; }
+.payslip header { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #059669; padding-bottom: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.payslip h2 { color: #059669; font-size: 1.25rem; }
 .payslip .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; margin-bottom: 16px; }
 .payslip .two div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dotted #d1d5db; padding: 3px 0; }
 .payslip .two span { color: #6b7280; }
@@ -316,7 +316,7 @@ a.job:hover { transform: translateY(-2px); border-color: var(--primary); text-de
 .payslip th { text-align: left; background: #f3f4f6; padding: 7px 10px; font-size: 0.78rem; text-transform: uppercase; color: #4b5563; }
 .payslip td { padding: 7px 10px; border-bottom: 1px solid #f0f0f0; }
 .payslip td.n, .payslip th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.payslip tr.total td { font-weight: 700; border-top: 2px solid #111827; background: #eef2ff; font-size: 1rem; }
+.payslip tr.total td { font-weight: 700; border-top: 2px solid #111827; background: #e8f0ef; font-size: 1rem; }
 .payslip tr.sub td { font-weight: 700; background: #f9fafb; }
 .payslip footer { margin-top: 14px; color: #6b7280; font-size: 0.78rem; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 

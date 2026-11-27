@@ -42,7 +42,7 @@ class ApiTests(TestCase):
     def test_roles(self):
         hr = self.login("hr@demo.dz")
         emp = self.login("employe@demo.dz")
-        self.assertEqual(hr.get("/api/auth/me/").json()["role"], "hr")
+        self.assertEqual(hr.get("/api/auth/me/").json()["role"], "hr_manager")
         self.assertIsNone(APIClient().get("/api/auth/me/").json())                # a visitor
         self.assertEqual(emp.get("/api/auth/me/").json()["role"], "employee")
         for url in ("/api/employees/", "/api/leaves/", "/api/payslips/", "/api/dashboard/", "/api/applications/"):

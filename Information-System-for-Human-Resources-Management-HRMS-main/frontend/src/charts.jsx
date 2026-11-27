@@ -7,12 +7,12 @@ import { useAuth } from "./auth.jsx";
 
 ChartJS.register(ArcElement, BarElement, CategoryScale, Filler, Legend, LinearScale, LineElement, PointElement, Tooltip);
 
-export const PALETTE = ["#4169e1", "#06b6d4", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444", "#ec4899", "#64748b"];
+export const PALETTE = ["#059669", "#14b8a6", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444", "#ec4899", "#64748b"];
 
 // same values as the CSS variables of styles.css (read here because the theme attribute changes after render)
 const THEMES = {
-  light: { text: "#6b7280", grid: "#e5e7eb", primary: "#4169e1", surface: "#ffffff" },
-  dark: { text: "#98a2b8", grid: "#2b3448", primary: "#6b8cff", surface: "#171e2d" },
+  light: { text: "#6b7280", grid: "#e5e7eb", primary: "#059669", surface: "#ffffff" },
+  dark: { text: "#98a2b8", grid: "#2b3448", primary: "#059669", surface: "#171e2d" },
 };
 
 function useColors() {

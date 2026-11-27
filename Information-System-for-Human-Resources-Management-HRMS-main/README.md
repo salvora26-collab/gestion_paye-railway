@@ -24,7 +24,7 @@ Originally a university project (2025, see [credits](#credits)), rebuilt as a **
 | **Recruitment** | Public careers page, online applications with a PDF CV, application tracking and interviews, **hire in one click** (employee record + contract + login) |
 | **Dashboard** | Headcount by department, hires over 12 months, pending leave with quick approval, contracts ending soon, today's attendance, last payroll |
 | **Employee space** | Profile and contact details, clock in/out, leave requests and balance, monthly attendance calendar, validated payslips |
-| **Security** | HR / employee roles, session authentication with CSRF protection, throttled login and applications, temporary passwords that must be changed, CV type and size checks, no secret in the code |
+| **Security** | Platform superuser, company manager, HR, accounting, department manager and employee roles; session authentication with CSRF protection; temporary passwords that must be changed |
 
 <table>
 <tr>
@@ -78,7 +78,7 @@ The original code is kept, unchanged, in [`legacy/2025-django-mvt/`](legacy/2025
 frontend/  React 18 + Vite: public careers site, HR application, employee space (FR/EN)
    │  fetch /api/...  (session cookie + CSRF token)
 backend/   Django 5.2 + Django REST Framework
-   ├─ accounts/   users with a role (hr / employee), login, password change
+   ├─ accounts/   companies, company-scoped accounts and roles, login, password change
    ├─ hr/         models, business rules (rules.py), API, demo data (seed_demo)
    └─ config/     settings from environment variables, WhiteNoise serves the built frontend
 demo/      packs the backend for the online demo (Pyodide)
@@ -133,7 +133,7 @@ Open http://localhost:5173 (Vite forwards `/api` to Django on port 8000). To ser
 | HR | `hr@demo.dz` | `demo1234` |
 | Employee | `employe@demo.dz` | `demo1234` |
 
-`python manage.py seed_demo --reset` starts over. For the Django admin, create a superuser with `python manage.py createsuperuser`.
+`python manage.py seed_demo --reset` starts over. Create the platform superuser with `python manage.py createsuperuser`. A superuser manages companies and creates company-manager accounts; each company manager creates accounting, HR, employee and department-manager accounts for their own company. A company leader is linked to a company-manager account in Django Admin and can deactivate only the company managers assigned to that leader.
 
 ## Tests
 
@@ -199,3 +199,5 @@ Projet universitaire de 2025 (M. T. Chadouli, Y. A. Dache, I. E. Boumaza, encadr
 - le dépôt a été nettoyé : environnement virtuel, base de données et clé secrète retirés (ils restent dans l'historique Git ; l'ancienne clé ne doit plus servir).
 
 Lancer en local : voir [Run it locally](#run-it-locally) (commandes Windows incluses), puis se connecter avec `hr@demo.dz` / `demo1234` (RH) ou `employe@demo.dz` / `demo1234` (employé).
+
+Le superutilisateur de la plateforme se crée avec `python manage.py createsuperuser`. Il gère les entreprises et crée leurs comptes manager ; seul chaque manager peut créer des comptes comptables, RH, utilisateurs et managers de département dans son entreprise. Une fiche dirigeant créée dans Django Admin est liée à un compte manager ; le dirigeant peut désactiver les managers qui lui sont rattachés.

@@ -168,7 +168,7 @@ class Command(BaseCommand):
 
         # accounts
         hr_user = User.objects.create_user(username="hr@demo.dz", email="hr@demo.dz", password=PASSWORD, first_name="Leila",
-                                           last_name="Hamidi", role=User.Role.HR, employee=by_name["Leila"], company=company)
+                                           last_name="Hamidi", role=User.Role.HR_MANAGER, employee=by_name["Leila"], company=company)
         User.objects.create_user(username="employe@demo.dz", email="employe@demo.dz", password=PASSWORD, first_name="Yasmine",
                                  last_name="Kaci", role=User.Role.EMPLOYEE, employee=by_name["Yasmine"], company=company)
         for name in ("Amine", "Sarah", "Kamel"):

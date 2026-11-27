@@ -50,13 +50,14 @@ export function AuthProvider({ children }) {
   const value = {
     user, settings, refresh, login, logout, setUser,
     isHR: !!user && (
-      user.role === "hr"
-      || user.role_code === "hr"
-      || user.role_code === "hr_manager"
+      user.role_code === "hr_manager"
       || user.role_code === "payroll_manager"
       || user.role_code === "company_admin"
+      || user.role_code === "super_admin"
+      || user.role_code === "manager"
     ),
     isCompanyAdmin: !!user && user.role_code === "company_admin",
+    isSuperAdmin: !!user && user.role_code === "super_admin",
     theme, toggleTheme: () => setTheme((x) => (x === "dark" ? "light" : "dark")),
     today: (settings && settings.today) || new Date().toISOString().slice(0, 10),
   };
@@ -71,5 +72,8 @@ export function useAuth() {
 export function homeFor(user) {
   if (!user) return "/login";
   if (user.must_change_password) return "/password";
-  return user.role === "hr" ? "/hr" : "/me";
+  const role = user.role_code || user.role;
+  return ["hr_manager", "payroll_manager", "company_admin", "super_admin", "manager"].includes(role)
+    ? "/hr"
+    : "/me";
 }

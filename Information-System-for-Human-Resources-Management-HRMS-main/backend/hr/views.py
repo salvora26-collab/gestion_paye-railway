@@ -40,16 +40,12 @@ class IsHR(BasePermission):
             return bool(
                 user.is_company_admin
                 or user.is_hr_manager
-                or getattr(user, "role", None) == "hr"
                 or user.is_payroll_manager
                 or user.is_manager
-                or user.is_auditor
-                or getattr(user, "role", None) == "hr"
             )
         return bool(
             user.is_company_admin
             or user.is_hr_manager
-            or getattr(user, "role", None) == "hr"
             or getattr(user, "is_hr", False)
         )
 

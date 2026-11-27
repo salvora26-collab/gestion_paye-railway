@@ -1,48 +1,20 @@
-import { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
-  ArrowRight, Briefcase, Building2, CalendarClock, CalendarDays, Clock, FileSignature, LayoutDashboard, MapPin,
-  ShieldCheck, Users, Wallet,
+  Building2, CalendarClock, CalendarDays, Clock, FileSignature,
+  ShieldCheck, Users, Wallet, FileText, BarChart3,
 } from "lucide-react";
-import { api } from "../../api.js";
-import { useAuth } from "../../auth.jsx";
+import { homeFor, useAuth } from "../../auth.jsx";
 import { useI18n } from "../../i18n.jsx";
-import { Async, Empty, useApi } from "../../ui.jsx";
 
 const FEATURES = [
-  ["employees", Users], ["leaves", CalendarDays], ["contracts", FileSignature], ["payroll", Wallet],
-  ["attendance", Clock], ["recruitment", Briefcase], ["dashboard", LayoutDashboard], ["security", ShieldCheck],
+  ["rh", Users], ["paie", Wallet], ["facturation", FileText], ["comptabilite", FileSignature],
+  ["temps", Clock], ["absences", CalendarDays], ["pilotage", BarChart3], ["securite", ShieldCheck],
 ];
-
-export function JobCard({ job }) {
-  const i = useI18n();
-  return (
-    <Link className="card job" to={`/jobs/${job.id}`}>
-      <div className="row between">
-        <span className="badge blue">{i.t("contract." + job.contract_type)}</span>
-        <span className="muted small">{i.t("jobs.until", { date: i.date(job.deadline) })}</span>
-      </div>
-      <h3>{job.title}</h3>
-      <div className="meta">
-        {job.service_name && <span><Building2 size={14} />{job.service_name}</span>}
-        {job.location && <span><MapPin size={14} />{job.location}</span>}
-      </div>
-      <p className="muted small" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{job.description}</p>
-      <span className="row small" style={{ color: "var(--primary)", fontWeight: 600 }}>{i.t("jobs.see")} <ArrowRight size={15} /></span>
-    </Link>
-  );
-}
 
 export default function Landing() {
   const i = useI18n();
   const { t } = i;
   const { user } = useAuth();
-  const loc = useLocation();
-  const jobs = useApi(() => api.get("/public/jobs/"));
-
-  useEffect(() => {
-    if (loc.hash === "#jobs") document.getElementById("jobs")?.scrollIntoView({ behavior: "smooth" });
-  }, [loc.hash, jobs.data]);
 
   return (
     <>
@@ -53,12 +25,10 @@ export default function Landing() {
             <h1>{t("landing.title_a")} <em>{t("landing.title_b")}</em></h1>
             <p className="lead">{t("landing.lead")}</p>
             <div className="row">
-              <a className="btn primary lg" href="#jobs" onClick={(e) => { e.preventDefault(); document.getElementById("jobs")?.scrollIntoView({ behavior: "smooth" }); }}>
-                <Briefcase size={18} />{t("landing.cta_jobs")}
-              </a>
-              <Link className="btn lg" to={user ? (user.role === "hr" ? "/hr" : "/me") : "/login"}>
-                {user ? t("nav.my_space") : t("landing.cta_login")}<ArrowRight size={18} />
+              <Link className="btn primary lg" to={user ? homeFor(user) : "/login"}>
+                {user ? t("nav.my_space") : t("landing.cta_login")} <ArrowRight size={18} />
               </Link>
+             
             </div>
           </div>
           <div className="card hero-card" aria-hidden="true">
@@ -72,19 +42,7 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="section" id="jobs">
-        <div className="wrap">
-          <h2>{t("landing.jobs_title")}</h2>
-          <p className="sub">{t("landing.jobs_sub")}</p>
-          <Async q={jobs}>
-            {(list) => list.length ? (
-              <div className="jobs">{list.map((j) => <JobCard key={j.id} job={j} />)}</div>
-            ) : <div className="card"><Empty icon={Briefcase}>{t("landing.no_jobs")}</Empty></div>}
-          </Async>
-        </div>
-      </section>
-
-      <section className="section" style={{ background: "var(--surface)", borderTop: "1px solid var(--border)", borderBottom: "1px solid var(--border)" }}>
+      <section className="section" id="features">
         <div className="wrap">
           <h2>{t("landing.features_title")}</h2>
           <p className="sub">{t("landing.features_sub")}</p>
@@ -99,6 +57,62 @@ export default function Landing() {
           </div>
         </div>
       </section>
+
+      <section className="section" id="bulletin">
+        <div className="wrap">
+          <h2>{t("landing.bulletin_title")}</h2>
+          <p className="sub">{t("landing.bulletin_sub")}</p>
+          <div className="features">
+            <div className="card feature">
+              <span className="ico"><FileText size={21} /></span>
+              <h3>{t("landing.bulletin_create_title")}</h3>
+              <p>{t("landing.bulletin_create_text")}</p>
+            </div>
+            <div className="card feature">
+              <span className="ico"><Wallet size={21} /></span>
+              <h3>{t("landing.bulletin_calculate_title")}</h3>
+              <p>{t("landing.bulletin_calculate_text")}</p>
+            </div>
+            <div className="card feature">
+              <span className="ico"><ShieldCheck size={21} /></span>
+              <h3>{t("landing.bulletin_access_title")}</h3>
+              <p>{t("landing.bulletin_access_text")}</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="section" style={{ background: "var(--surface)", borderTop: "1px solid var(--border)", borderBottom: "1px solid var(--border)" }}>
+        <div className="wrap">
+          <h2>{t("landing.profiles_title")}</h2>
+          <p className="sub">{t("landing.profiles_sub")}</p>
+          <div className="features">
+            <div className="card feature">
+              <span className="ico"><Building2 size={21} /></span>
+              <h3>{t("landing.profiles_roles_title")}</h3>
+              <p>{t("landing.profiles_roles_text")}</p>
+            </div>
+            <div className="card feature">
+              <span className="ico"><ShieldCheck size={21} /></span>
+              <h3>{t("landing.profiles_access_title")}</h3>
+              <p>{t("landing.profiles_access_text")}</p>
+            </div>
+            <div className="card feature">
+              <span className="ico"><Users size={21} /></span>
+              <h3>{t("landing.profiles_employee_title")}</h3>
+              <p>{t("landing.profiles_employee_text")}</p>
+            </div>
+          </div>
+        </div>
+      </section>
     </>
   );
 }
+
+const ArrowRight = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M5 12h14" />
+    <path d="m12 5 7 7-7 7" />
+  </svg>
+);
+

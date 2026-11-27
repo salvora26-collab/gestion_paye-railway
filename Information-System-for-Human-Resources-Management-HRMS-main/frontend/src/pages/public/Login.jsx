@@ -27,7 +27,9 @@ export default function Login() {
     try {
       const me = await login(email, password);
       const from = loc.state && loc.state.from;
-      const ok = from && !me.must_change_password && (me.role === "hr" || !from.startsWith("/hr"));
+      const role = me.role_code || me.role;
+      const canAccessHr = ["hr_manager", "payroll_manager", "company_admin", "super_admin", "manager"].includes(role);
+      const ok = from && !me.must_change_password && (canAccessHr || !from.startsWith("/hr"));
       navigate(ok ? from : homeFor(me), { replace: true });
     } catch (err) {
       setError(err);

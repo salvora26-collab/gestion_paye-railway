@@ -33,6 +33,15 @@ function RequireAuth() {
   return <AppShell />;
 }
 
+function RequirePersonnelPortal() {
+  const { user } = useAuth();
+  const loc = useLocation();
+  if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  if (user.must_change_password) return <Navigate to="/password" replace />;
+  if (user.role_code !== "company_admin") return <Navigate to={homeFor(user)} replace />;
+  return <main className="wrap" style={{ paddingTop: 32, paddingBottom: 48 }}><Accounts /></main>;
+}
+
 function RequireHR() {
   const { isHR } = useAuth();
   return isHR ? <Outlet /> : <Navigate to="/me" replace />;
@@ -52,6 +61,7 @@ function Root() {
         <Route path="/" element={<Landing />} />
         <Route path="/jobs/:id" element={<JobPage />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/portail-personnel" element={<RequirePersonnelPortal />} />
       </Route>
       <Route element={<RequireAuth />}>
         <Route path="/password" element={<ChangePassword />} />

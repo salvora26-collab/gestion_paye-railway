@@ -9,10 +9,19 @@ User = get_user_model()
 
 
 class CompanyLeaderSerializer(serializers.ModelSerializer):
+    login_user_id = serializers.IntegerField(source="user_id", read_only=True)
+    login_user_active = serializers.SerializerMethodField()
+
     class Meta:
         model = CompanyLeader
-        fields = ["id", "company", "first_name", "last_name", "position", "created_at"]
+        fields = [
+            "id", "company", "first_name", "last_name", "position", "created_at",
+            "login_user_id", "login_user_active",
+        ]
         read_only_fields = ["id", "company", "created_at"]
+
+    def get_login_user_active(self, obj):
+        return bool(obj.user_id and obj.user.is_active)
 
 
 class CompanySerializer(serializers.ModelSerializer):
@@ -57,9 +66,13 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             "id", "email", "first_name", "last_name", "role", "company", "company_id",
-            "employee", "is_active", "is_staff", "is_superuser", "must_change_password", "date_joined",
+            "employee", "company_leader_id", "is_company_leader", "is_active", "is_staff", "is_superuser",
+            "must_change_password", "date_joined",
         ]
         read_only_fields = ["id", "employee", "is_staff", "is_superuser", "date_joined"]
+
+    company_leader_id = serializers.IntegerField(read_only=True)
+    is_company_leader = serializers.BooleanField(read_only=True)
 
     def validate(self, data):
         request = self.context.get("request")
@@ -69,6 +82,26 @@ class UserSerializer(serializers.ModelSerializer):
 
         role = data.get("role", getattr(self.instance, "role", None))
         company = data.get("company", getattr(self.instance, "company", None))
+        leader = data.get("company_leader", getattr(self.instance, "company_leader", None))
+
+        if leader and role != User.Role.COMPANY_ADMIN:
+            raise serializers.ValidationError(
+                {"company_leader_id": "Seul un manager d'entreprise peut être rattaché à un dirigeant."}
+            )
+        if leader and (company is None or leader.company_id != company.pk):
+            raise serializers.ValidationError(
+                {"company_leader_id": "Le dirigeant et le manager doivent appartenir à la même entreprise."}
+            )
+        if leader and (not leader.user_id or not leader.user.is_active):
+            raise serializers.ValidationError(
+                {"company_leader_id": "Le dirigeant doit avoir un compte actif pour gérer ses managers."}
+            )
+        if self.instance and self.instance.is_company_leader:
+            profile = self.instance.company_leader_profile
+            if role != User.Role.COMPANY_ADMIN or company is None or profile.company_id != company.pk:
+                raise serializers.ValidationError(
+                    {"company": "Le compte lié à une fiche dirigeant doit rester manager de la même entreprise."}
+                )
 
         if self.instance and self.instance.pk == requester.pk:
             for field in ("role", "company", "company_id", "is_active"):
@@ -76,6 +109,23 @@ class UserSerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError(
                         "Vous ne pouvez pas modifier votre propre rôle, votre entreprise ou votre activation."
                     )
+
+        if role == User.Role.SUPER_ADMIN and not (self.instance and self.instance.is_superuser):
+            raise serializers.ValidationError(
+                {"role": "Le rôle superadministrateur doit être attribué depuis l'administration Django."}
+            )
+        if self.instance and self.instance.is_superuser and role != User.Role.SUPER_ADMIN:
+            raise serializers.ValidationError({"role": "Un superutilisateur doit conserver son rôle."})
+
+        if (
+            self.instance
+            and (requester.is_super_admin or requester.is_superuser)
+            and role != self.instance.role
+            and role != User.Role.COMPANY_ADMIN
+        ):
+            raise serializers.ValidationError(
+                {"role": "Le superutilisateur peut attribuer le rôle de manager d'entreprise ; les autres rôles sont gérés par ce manager."}
+            )
 
         if not (requester.is_super_admin or requester.is_superuser):
             if requester.is_company_admin:
@@ -91,10 +141,16 @@ class UserSerializer(serializers.ModelSerializer):
 
 class UserCreateSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=True)
+    company_leader = serializers.PrimaryKeyRelatedField(
+        queryset=CompanyLeader.objects.all(), required=False, allow_null=True
+    )
 
     class Meta:
         model = User
-        fields = ["email", "password", "first_name", "last_name", "role", "company", "must_change_password"]
+        fields = [
+            "email", "password", "first_name", "last_name", "role", "company",
+            "company_leader", "must_change_password",
+        ]
 
     def __init__(self, *args, **kwargs):
         self.creator = None
@@ -118,20 +174,31 @@ class UserCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"detail": "Créateur requis."})
 
         if creator.is_super_admin or creator.is_superuser:
-            if role == User.Role.SUPER_ADMIN:
+            if role != User.Role.COMPANY_ADMIN:
                 raise serializers.ValidationError(
-                    {"role": "Le rôle superadministrateur ne peut être attribué que par createsuperuser ou le mécanisme Django sécurisé."}
+                    {"role": "Le superutilisateur crée les managers d'entreprise ; chaque manager crée les autres rôles."}
                 )
-            if role in (User.Role.COMPANY_ADMIN,) and not company:
+            if not company:
                 raise serializers.ValidationError({"company": "Un administrateur d'entreprise doit être rattaché."})
-            if role in creator.ordinary_roles and not company:
-                raise serializers.ValidationError({"company": "L'utilisateur doit être rattaché à une entreprise."})
+            leader = data.get("company_leader")
+            if leader and leader.company_id != company.pk:
+                raise serializers.ValidationError(
+                    {"company_leader": "Le dirigeant doit appartenir à la même entreprise que le manager."}
+                )
+            if leader and (not leader.user_id or not leader.user.is_active):
+                raise serializers.ValidationError(
+                    {"company_leader": "Le dirigeant doit avoir un compte actif pour gérer ses managers."}
+                )
             return data
 
         if creator.is_company_admin:
             # Seul le SUPER_ADMIN crée des entreprises et des COMPANY_ADMIN / SUPER_ADMIN.
             if role in (User.Role.SUPER_ADMIN, User.Role.COMPANY_ADMIN):
                 raise serializers.ValidationError({"role": "Ce rôle ne peut pas être créé par un administrateur d'entreprise."})
+            if data.get("company_leader"):
+                raise serializers.ValidationError(
+                    {"company_leader": "Seul le superadministrateur peut rattacher un manager à un dirigeant."}
+                )
             if role not in creator.ordinary_roles:
                 raise serializers.ValidationError({"role": "Rôle non autorisé pour un administrateur d'entreprise."})
             # L'utilisateur est rattaché à l'entreprise du créateur, jamais à une entreprise choisie frontalement.
