@@ -109,6 +109,11 @@ export default function EmployeeDetail() {
                     <dl className="kv">
                       <dt>{t("field.hire_date")}</dt><dd>{i.date(e.hire_date)}</dd>
                       <dt>{t("field.birth_date")}</dt><dd>{i.date(e.birth_date)}</dd>
+                      <dt>{t("field.matricule")}</dt><dd>{e.matricule || "—"}</dd>
+                      <dt>{t("field.cnps_number")}</dt><dd>{e.cnps_number || "—"}</dd>
+                      <dt>{t("field.professional_category")}</dt><dd>{e.professional_category || "—"}</dd>
+                      <dt>{t("field.bank_name")}</dt><dd>{e.bank_name || "—"}</dd>
+                      <dt>{t("field.payment_method")}</dt><dd>{e.payment_method ? t("payment." + e.payment_method) : "—"}</dd>
                       <dt>{t("field.address")}</dt><dd>{e.address || "—"}</dd>
                       <dt>{t("employees.account")}</dt><dd><span className="badge green">{t("employees.has_account")}</span></dd>
                       <dt>{t("field.skills")}</dt>
@@ -126,6 +131,10 @@ export default function EmployeeDetail() {
                       <dl className="kv small">
                         <dt>{t("field.contract")}</dt><dd>{t("contract." + e.contract.type + "_long")}</dd>
                         <dt>{t("field.monthly_salary")}</dt><dd>{i.money(e.contract.monthly_salary)}</dd>
+                        <dt>{t("field.transport_allowance")}</dt><dd>{i.money(e.contract.transport_allowance)}</dd>
+                        <dt>{t("field.irpp_ts_rate")}</dt><dd>{i.num(e.contract.irpp_ts_rate)} %</dd>
+                        <dt>{t("field.audiovisual_fee")}</dt><dd>{i.money(e.contract.audiovisual_fee)}</dd>
+                        <dt>{t("field.tdl_amount")}</dt><dd>{i.money(e.contract.tdl_amount)}</dd>
                       </dl>
                     )}
                   </div>

@@ -1,6 +1,7 @@
 import secrets
 
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import serializers
@@ -8,7 +9,7 @@ from rest_framework import serializers
 from . import rules
 from accounts.models import CompanyLeader
 
-from .models import Application, Attendance, Contract, EmployeeProfile, JobOffer, Leave, Payslip, Service
+from .models import Attendance, Contract, EmployeeProfile, Leave, Payslip, Service
 
 User = get_user_model()
 
@@ -16,16 +17,49 @@ User = get_user_model()
 class ServiceSerializer(serializers.ModelSerializer):
     employee_count = serializers.IntegerField(read_only=True, default=0)
     company_id = serializers.IntegerField(read_only=True)
+    manager = serializers.PrimaryKeyRelatedField(
+        queryset=EmployeeProfile.objects.all(), required=False, allow_null=True,
+    )
+    manager_name = serializers.SerializerMethodField()
 
     class Meta:
         model = Service
-        fields = ["id", "name", "description", "employee_count", "company_id"]
+        fields = ["id", "name", "description", "employee_count", "company_id", "manager", "manager_name"]
+
+    def get_fields(self):
+        fields = super().get_fields()
+        request = self.context.get("request")
+        company_id = getattr(getattr(request, "user", None), "company_id", None)
+        if company_id is not None:
+            fields["manager"].queryset = EmployeeProfile.objects.filter(user__company_id=company_id)
+        return fields
+
+    def get_manager_name(self, obj):
+        return obj.manager.full_name if obj.manager_id else ""
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        manager = attrs.get("manager", self.instance.manager if self.instance else None)
+        company_id = self.instance.company_id if self.instance else getattr(
+            getattr(request, "user", None), "company_id", None,
+        )
+        if company_id is None and manager:
+            company_id = manager.company_id
+        service = self.instance or Service()
+        service.company_id = company_id
+        service.manager = manager
+        try:
+            service.clean()
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict) from exc
+        return attrs
 
 
 class ContractSummary(serializers.ModelSerializer):
     class Meta:
         model = Contract
-        fields = ["id", "type", "start_date", "end_date", "monthly_salary"]
+        fields = ["id", "type", "start_date", "end_date", "monthly_salary", "irpp_ts_rate", "audiovisual_fee",
+                  "tdl_amount", "transport_allowance"]
 
 
 class EmployeeProfileSerializer(serializers.ModelSerializer):
@@ -43,8 +77,9 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = EmployeeProfile
         fields = ["id", "first_name", "last_name", "email", "phone", "address", "birth_date", "service", "service_name",
-                  "company_id", "leader", "leader_name", "role", "position", "hire_date", "status", "state", "skills",
-                  "has_account", "contract", "created_at"]
+                  "company_id", "leader", "leader_name", "role", "position", "matricule", "cnps_number",
+                  "professional_category", "bank_name", "payment_method", "hire_date", "status", "state", "skills", "has_account",
+                  "contract", "created_at"]
         read_only_fields = ["created_at"]
 
     def validate_email(self, value):
@@ -162,8 +197,9 @@ class ContractSerializer(serializers.ModelSerializer):
     class Meta:
         model = Contract
         fields = ["id", "employee", "employee_name", "type", "start_date", "end_date", "monthly_salary", "daily_salary",
-                  "archived", "notes", "state", "created_at"]
-        read_only_fields = ["archived", "created_at"]
+                  "transport_allowance", "irpp_ts_rate", "audiovisual_fee", "tdl_amount", "archived", "notes", "state",
+                  "created_at"]
+        read_only_fields = ["irpp_ts_rate", "audiovisual_fee", "tdl_amount", "archived", "created_at"]
 
     def get_state(self, obj):
         return obj.state()
@@ -204,72 +240,42 @@ class PayslipSerializer(serializers.ModelSerializer):
     service_name = serializers.CharField(source="employee.service.name", read_only=True)
     position = serializers.CharField(source="employee.position", read_only=True)
     hire_date = serializers.DateField(source="employee.hire_date", read_only=True)
+    company_name = serializers.CharField(source="employee.user.company.legal_name", read_only=True, default="")
+    company_acronym = serializers.CharField(source="employee.user.company.acronym", read_only=True, default="")
+    company_city = serializers.CharField(source="employee.user.company.city", read_only=True, default="")
+    company_email = serializers.CharField(source="employee.user.company.email", read_only=True, default="")
+    company_localisation = serializers.CharField(source="employee.user.company.localisation", read_only=True, default="")
+    company_niu = serializers.CharField(source="employee.user.company.tax_identification_number", read_only=True, default="")
+    company_postal_box = serializers.CharField(source="employee.user.company.postal_box", read_only=True, default="")
+    company_cnps_number = serializers.CharField(source="employee.user.company.cnps_employer_number", read_only=True, default="")
+    company_rccm = serializers.CharField(source="employee.user.company.rccm", read_only=True, default="")
+    company_logo = serializers.SerializerMethodField()
     social_security_rate = serializers.SerializerMethodField()
     currency = serializers.SerializerMethodField()
 
     class Meta:
         model = Payslip
-        fields = ["id", "employee", "employee_name", "service_name", "position", "hire_date", "period", "contract_type",
+        fields = ["id", "employee", "employee_name", "service_name", "position", "hire_date", "company_name",
+                  "company_acronym", "company_city", "company_email", "company_localisation", "company_niu",
+                  "company_postal_box", "company_cnps_number", "company_rccm", "company_logo", "period",
+                  "payment_method", "paid_at", "contract_type",
                   "base_salary", "prorata_days", "bonus", "advance", "absence_days", "unpaid_leave_days",
-                  "monthly_working_days",
-                  "absence_deduction", "gross", "social_security", "social_security_rate", "net", "currency",
-                  "status", "created_at", "validated_at"]
-        read_only_fields = [f for f in fields if f not in ("bonus", "advance")]
+                  "monthly_working_days", "transport_allowance",
+                  "absence_deduction", "gross", "social_security", "social_security_rate", "audiovisual_fee",
+                  "irpp_ts_rate", "irpp_ts_amount", "cac_irpp", "tdl_amount", "net", "currency", "status",
+                  "created_at", "validated_at"]
+        read_only_fields = [f for f in fields if f not in ("bonus", "advance", "paid_at")]
 
     def get_social_security_rate(self, obj):
-        return float(settings.HR_RULES["SOCIAL_SECURITY_RATE"])
+        return float(obj.social_security_rate)
+
+    def get_company_logo(self, obj):
+        company = obj.employee.user.company
+        if not company or not company.logo:
+            return None
+        logo_url = company.logo.url
+        request = self.context.get("request")
+        return request.build_absolute_uri(logo_url) if request else logo_url
 
     def get_currency(self, obj):
         return settings.HR_RULES["CURRENCY"]
-
-
-class JobOfferSerializer(serializers.ModelSerializer):
-    service_name = serializers.CharField(source="service.name", read_only=True, default=None)
-    is_open = serializers.BooleanField(read_only=True)
-    applications_count = serializers.IntegerField(read_only=True, default=0)
-
-    class Meta:
-        model = JobOffer
-        fields = ["id", "title", "service", "service_name", "contract_type", "location", "description", "requirements",
-                  "deadline", "status", "is_open", "applications_count", "created_at"]
-        read_only_fields = ["created_at"]
-
-
-class PublicJobOfferSerializer(serializers.ModelSerializer):
-    service_name = serializers.CharField(source="service.name", read_only=True, default=None)
-
-    class Meta:
-        model = JobOffer
-        fields = ["id", "title", "service_name", "contract_type", "location", "description", "requirements", "deadline"]
-
-
-class ApplicationSerializer(serializers.ModelSerializer):
-    offer_title = serializers.CharField(source="offer.title", read_only=True)
-    has_cv = serializers.SerializerMethodField()
-
-    class Meta:
-        model = Application
-        fields = ["id", "offer", "offer_title", "first_name", "last_name", "email", "phone", "cover_letter", "has_cv",
-                  "status", "interview_at", "hr_notes", "employee", "created_at"]
-        read_only_fields = ["offer", "first_name", "last_name", "email", "phone", "cover_letter", "employee", "created_at"]
-
-    def get_has_cv(self, obj):
-        return bool(obj.cv)
-
-
-class PublicApplicationSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Application
-        fields = ["first_name", "last_name", "email", "phone", "cover_letter", "cv"]
-
-    def validate_email(self, value):
-        return value.strip().lower()
-
-    def validate_cv(self, f):
-        if f.size > settings.HR_RULES["CV_MAX_BYTES"]:
-            raise serializers.ValidationError("The CV must be a PDF of 2 MB at most.")
-        head = f.read(5)
-        f.seek(0)
-        if head != b"%PDF-" or not f.name.lower().endswith(".pdf"):
-            raise serializers.ValidationError("The CV must be a PDF file.")
-        return f

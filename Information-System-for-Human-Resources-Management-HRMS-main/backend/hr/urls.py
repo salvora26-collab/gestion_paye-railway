@@ -10,15 +10,10 @@ router.register("contracts", views.ContractViewSet, basename="contract")
 router.register("leaves", views.LeaveViewSet, basename="leave")
 router.register("attendance", views.AttendanceViewSet, basename="attendance")
 router.register("payslips", views.PayslipViewSet, basename="payslip")
-router.register("jobs", views.JobOfferViewSet, basename="job")
-router.register("applications", views.ApplicationViewSet, basename="application")
 
 urlpatterns = [
     path("dashboard/", views.dashboard),
     path("public/settings/", views.public_settings),
-    path("public/jobs/", views.public_jobs),
-    path("public/jobs/<int:pk>/", views.public_job),
-    path("public/jobs/<int:pk>/apply/", views.public_apply),
     path("me/profile/", views.my_profile),
     path("me/leaves/", views.my_leaves),
     path("me/leaves/<int:pk>/cancel/", views.my_leave_cancel),

@@ -119,13 +119,13 @@ if not DEBUG:
     X_FRAME_OPTIONS = "DENY"
 
 # Business rules (see hr/rules.py). These retained configurable defaults are not validated against
-# Cameroonian labor law: Friday-Saturday weekend, 2.5 leave days per month and 9 % social security.
+# Cameroonian labor law: Friday-Saturday weekend, 2.5 leave days per month and a 4.2 % default CNPS rate.
 HR_RULES = {
     "WEEKEND": [4, 5],                      # Python weekday numbers: 4 = Friday, 5 = Saturday
     "ANNUAL_LEAVE_DAYS_PER_MONTH": "2.5",
     "ANNUAL_LEAVE_MAX": 30,
     "MAX_LEAVE_DAYS": {"maternity": 98, "paternity": 3},   # maternity in calendar days, paternity in working days
-    "SOCIAL_SECURITY_RATE": "0.09",
+    "SOCIAL_SECURITY_RATE": "0.042",
     "CURRENCY": "XAF",
     "CV_MAX_BYTES": 2 * 1024 * 1024,
 }

@@ -53,7 +53,7 @@ class CompanySerializer(serializers.ModelSerializer):
         fields = [
             "id", "legal_name", "acronym", "legal_form", "legal_creation_date", "created_at",
             "activity_sector", "official_description", "nationality", "tax_identification_number",
-            "country", "localisation", "postal_box", "website", "logo", "logo_url", "monthly_working_days",
+            "rccm", "country", "localisation", "postal_box", "website", "logo", "logo_url", "monthly_working_days",
             "director", "is_active", "updated_at", "leaders",
         ]
         read_only_fields = ["id", "created_at", "updated_at", "leaders", "logo_url"]

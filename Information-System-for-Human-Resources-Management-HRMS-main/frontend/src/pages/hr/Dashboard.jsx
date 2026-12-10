@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Briefcase, CalendarDays, Check, Clock, FileSignature, Plane, UserPlus, Users, Wallet, X } from "lucide-react";
+import { CalendarDays, Check, Clock, FileSignature, Plane, UserPlus, Users, Wallet, X } from "lucide-react";
 import { api } from "../../api.js";
 import { useAuth } from "../../auth.jsx";
 import { BarChart, DoughnutChart, LineChart } from "../../charts.jsx";
@@ -46,8 +46,6 @@ export default function Dashboard() {
                 <Stat icon={CalendarDays} tone="orange" label={t("dash.pending")} value={d.pending_leaves} sub={t("dash.to_process")} to="/hr/leaves" />
                 <Stat icon={FileSignature} label={t("dash.contracts")} value={d.active_contracts}
                   sub={t("dash.ending_n", { n: d.contracts_ending.length })} to="/hr/contracts" />
-                <Stat icon={Briefcase} tone="green" label={t("dash.offers")} value={d.open_offers}
-                  sub={t("dash.new_apps", { n: d.new_applications })} to="/hr/recruitment" />
                 <Stat icon={Wallet} tone="orange" label={t("dash.payroll")} value={d.payroll ? i.money(d.payroll.total_net) : "—"}
                   sub={d.payroll ? t("dash.payroll_sub", { month: i.month(d.payroll.period), n: d.payroll.count }) : ""} to="/hr/payroll" />
               </div>

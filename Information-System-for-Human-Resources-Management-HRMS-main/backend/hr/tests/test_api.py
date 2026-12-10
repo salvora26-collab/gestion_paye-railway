@@ -2,16 +2,16 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from hr.models import Application, EmployeeProfile, JobOffer, Leave, Payslip
+from accounts.models import Company
+from hr.models import EmployeeProfile, Leave, Payslip
 
 User = get_user_model()
-PDF = b"%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n"
 
 
 @override_settings(MEDIA_ROOT="/tmp/hrms-test-media")
@@ -45,7 +45,7 @@ class ApiTests(TestCase):
         self.assertEqual(hr.get("/api/auth/me/").json()["role"], "hr_manager")
         self.assertIsNone(APIClient().get("/api/auth/me/").json())                # a visitor
         self.assertEqual(emp.get("/api/auth/me/").json()["role"], "")
-        for url in ("/api/employees/", "/api/leaves/", "/api/payslips/", "/api/dashboard/", "/api/applications/"):
+        for url in ("/api/employees/", "/api/leaves/", "/api/payslips/", "/api/dashboard/"):
             self.assertEqual(hr.get(url).status_code, 200, url)
             self.assertEqual(emp.get(url).status_code, 403, url)
         self.assertEqual(emp.get("/api/services/").status_code, 200)            # read-only for everyone
@@ -62,6 +62,10 @@ class ApiTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["phone"], "+237 555 00 00 00")
         self.assertNotEqual(r.json()["position"], "CEO")                       # only phone and address are editable
+        self.assertEqual(r.json()["cnps_number"], "")
+        r = emp.patch("/api/me/profile/", {"cnps_number": "001234567"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["cnps_number"], "")
 
     def test_leave_request_flow(self):
         emp = self.login("employe@demo.cm")
@@ -83,6 +87,19 @@ class ApiTests(TestCase):
 
     def test_contract_rule_through_api(self):
         hr = self.login("hr@demo.cm")
+        contracts = hr.get("/api/contracts/").json()
+        self.assertTrue(contracts)
+        self.assertIn("irpp_ts_rate", contracts[0])
+        self.assertIn("audiovisual_fee", contracts[0])
+        self.assertIn("tdl_amount", contracts[0])
+        self.assertIn("transport_allowance", contracts[0])
+        updated = hr.patch(
+            f"/api/contracts/{contracts[0]['id']}/",
+            {"transport_allowance": "12000"},
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(float(updated.json()["transport_allowance"]), 12000)
         emp = EmployeeProfile.objects.get(user__first_name="Yasmine")
         r = hr.post("/api/contracts/", {"employee": emp.id, "type": "CDD", "start_date": timezone.localdate().isoformat(),
                                         "end_date": (timezone.localdate() + timedelta(days=90)).isoformat(),
@@ -94,12 +111,69 @@ class ApiTests(TestCase):
         service = hr.get("/api/services/").json()[0]["id"]
         company_leader = hr.get("/api/companies/me/").json()["leaders"][0]["id"]
         r = hr.post("/api/employees/", {"first_name": "Nouvel", "last_name": "Employé", "email": "Nouvel@Exemple.cm",
-                                        "service": service, "position": "Analyste"}, format="json")
+                                        "service": service, "position": "Analyste", "matricule": "EMP-001",
+                                        "cnps_number": "001234567", "professional_category": "Cadre",
+                                        "bank_name": "Banque Exemple"}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(r.json()["leader"], company_leader)
+        self.assertEqual(
+            (r.json()["matricule"], r.json()["cnps_number"], r.json()["professional_category"], r.json()["bank_name"]),
+            ("EMP-001", "001234567", "Cadre", "Banque Exemple"),
+        )
         pw = r.json()["temporary_password"]
         new = self.login("nouvel@exemple.cm", pw)
         self.assertTrue(new.get("/api/auth/me/").json()["must_change_password"])
+
+    def test_service_manager_is_company_employee_and_can_lead_multiple_services(self):
+        hr = self.login("hr@demo.cm")
+        services = hr.get("/api/services/").json()
+        self.assertTrue(all(service["manager"] for service in services))
+        service = services[0]
+        employee = hr.get("/api/employees/").json()[0]
+
+        updated = hr.patch(
+            f"/api/services/{service['id']}/", {"manager": employee["id"]}, format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(updated.json()["manager"], employee["id"])
+        self.assertEqual(
+            updated.json()["manager_name"],
+            f"{employee['first_name']} {employee['last_name']}",
+        )
+
+        second = hr.post(
+            "/api/services/",
+            {"name": "Service supervisé", "manager": employee["id"]},
+            format="json",
+        )
+        self.assertEqual(second.status_code, 201, second.content)
+        self.assertEqual(second.json()["manager"], employee["id"])
+
+        missing_manager = hr.post(
+            "/api/services/", {"name": "Service sans chef"}, format="json",
+        )
+        self.assertEqual(missing_manager.status_code, 400)
+        self.assertIn("manager", missing_manager.json())
+
+        company = User.objects.get(email="hr@demo.cm").company
+        startup_company = Company.objects.create(
+            legal_name="Entreprise en démarrage",
+            monthly_working_days=24,
+            director=company.director,
+        )
+        startup_admin = User.objects.create_user(
+            username="startup.hr@example.com",
+            email="startup.hr@example.com",
+            password="demo1234",
+            role=User.Role.HR_MANAGER,
+            company=startup_company,
+        )
+        startup_hr = self.login(startup_admin.email)
+        first_service = startup_hr.post(
+            "/api/services/", {"name": "Premier service"}, format="json",
+        )
+        self.assertEqual(first_service.status_code, 201, first_service.content)
+        self.assertIsNone(first_service.json()["manager"])
 
     def test_payroll_generation_and_validation(self):
         hr = self.login("hr@demo.cm")
@@ -107,40 +181,71 @@ class ApiTests(TestCase):
         res = hr.post("/api/payslips/generate/", {"period": period}, format="json").json()
         self.assertGreater(res["created"], 20)
         p = hr.get(f"/api/payslips/?period={period}").json()[0]
+        self.assertIsNone(p["paid_at"])
+        employee_id = p["employee"]
+        employee_update = hr.patch(
+            f"/api/employees/{employee_id}/", {"payment_method": "mobile_money"}, format="json",
+        )
+        self.assertEqual(employee_update.status_code, 200)
+        hr.post("/api/payslips/generate/", {"period": period}, format="json")
+        p = hr.get(f"/api/payslips/?period={period}&employee={employee_id}").json()[0]
+        self.assertEqual(p["payment_method"], "mobile_money")
         self.assertEqual(p["currency"], "XAF")
         self.assertEqual(p["monthly_working_days"], 30)
+        company = EmployeeProfile.objects.get(pk=p["employee"]).user.company
+        company.rccm = "RC/TEST/2026/A/001"
+        company.email = "contact@test.cm"
+        company.localisation = "Akwa"
+        company.tax_identification_number = "P000000000000A"
+        company.postal_box = "BP 0000"
+        company.cnps_employer_number = "000-0000000-000"
+        company.save(update_fields=[
+            "rccm", "email", "localisation", "tax_identification_number", "postal_box", "cnps_employer_number",
+        ])
+        company.logo.save("payroll-logo.svg", ContentFile(b"<svg></svg>"), save=True)
+        p = hr.get(f"/api/payslips/?period={period}").json()[0]
+        self.assertEqual(p["company_name"], company.legal_name)
+        self.assertEqual(p["company_acronym"], company.acronym)
+        self.assertEqual(p["company_city"], company.city)
+        self.assertEqual(p["company_email"], company.email)
+        self.assertEqual(p["company_localisation"], company.localisation)
+        self.assertEqual(p["company_niu"], company.tax_identification_number)
+        self.assertEqual(p["company_postal_box"], company.postal_box)
+        self.assertEqual(p["company_cnps_number"], company.cnps_employer_number)
+        self.assertEqual(p["company_rccm"], company.rccm)
+        self.assertEqual(p["company_logo"], "http://testserver" + company.logo.url)
+        self.assertEqual(float(p["social_security_rate"]), 0.042)
+        self.assertEqual(float(p["transport_allowance"]), 0)
+        self.assertIn("audiovisual_fee", p)
+        self.assertIn("irpp_ts_rate", p)
+        self.assertIn("irpp_ts_amount", p)
+        self.assertIn("cac_irpp", p)
+        self.assertIn("tdl_amount", p)
         r = hr.patch(f"/api/payslips/{p['id']}/", {"bonus": "5000"}, format="json").json()
         self.assertEqual(float(r["bonus"]), 5000)
         self.assertEqual(hr.post(f"/api/payslips/{p['id']}/validate/").json()["status"], "validated")
+        self.assertEqual(hr.patch(
+            f"/api/payslips/{p['id']}/", {"paid_at": "2026-11-30"}, format="json",
+        ).status_code, 400)
+        r = hr.post(
+            "/api/payslips/validate-all/",
+            {"period": period, "paid_at": "2026-11-30"},
+            format="json",
+        ).json()
+        self.assertGreater(r["updated"], 1)
+        self.assertGreater(r["validated"], 0)
+        slips = hr.get(f"/api/payslips/?period={period}").json()
+        self.assertTrue(all(s["paid_at"] == "2026-11-30" for s in slips))
+        self.assertTrue(all(s["status"] == "validated" for s in slips))
+        r = hr.post(
+            "/api/payslips/validate-all/",
+            {"period": period, "paid_at": "2026-12-01"},
+            format="json",
+        ).json()
+        self.assertEqual(r["validated"], 0)
+        slips = hr.get(f"/api/payslips/?period={period}").json()
+        self.assertTrue(all(s["paid_at"] == "2026-12-01" for s in slips))
         self.assertEqual(hr.patch(f"/api/payslips/{p['id']}/", {"bonus": "1"}, format="json").json()["code"], "already_validated")
-
-    def test_public_application_and_hire(self):
-        offer = JobOffer.objects.filter(status="open").first()
-        anon = APIClient()
-        self.assertEqual(len(anon.get("/api/public/jobs/").json()), 3)
-        bad = anon.post(f"/api/public/jobs/{offer.id}/apply/", {"first_name": "A", "last_name": "B", "email": "a@b.cm",
-                                                               "cv": SimpleUploadedFile("cv.pdf", b"not a pdf")}, format="multipart")
-        self.assertEqual(bad.status_code, 400)
-        ok = anon.post(f"/api/public/jobs/{offer.id}/apply/", {"first_name": "Amel", "last_name": "Test", "email": "amel@b.cm",
-                                                              "cv": SimpleUploadedFile("cv.pdf", PDF, "application/pdf")}, format="multipart")
-        self.assertEqual(ok.status_code, 201, ok.content)
-        again = anon.post(f"/api/public/jobs/{offer.id}/apply/", {"first_name": "Amel", "last_name": "Test", "email": "AMEL@b.cm",
-                                                                 "cv": SimpleUploadedFile("cv.pdf", PDF)}, format="multipart")
-        self.assertEqual(again.json()["code"], "already_applied")
-        closed = JobOffer.objects.filter(status="closed").first()
-        self.assertEqual(anon.get(f"/api/public/jobs/{closed.id}/").status_code, 404)
-        hr = self.login("hr@demo.cm")
-        leader = hr.get("/api/companies/me/").json()["leaders"][0]["id"]
-        app = Application.objects.get(email="amel@b.cm")
-        cv = hr.get(f"/api/applications/{app.id}/cv/")
-        self.assertEqual((cv.status_code, b"".join(cv.streaming_content)[:5]), (200, b"%PDF-"))
-        r = hr.post(f"/api/applications/{app.id}/hire/", {
-            "leader": leader, "monthly_salary": "120000", "contract_type": "CDI"
-        }, format="json")
-        self.assertEqual(r.status_code, 201, r.content)
-        emp = EmployeeProfile.objects.get(pk=r.json()["employee"])
-        self.assertEqual((emp.email, emp.contracts.count(), emp.user.must_change_password), ("amel@b.cm", 1, True))
-        self.assertEqual(hr.post(f"/api/applications/{app.id}/hire/", {}, format="json").json()["code"], "already_hired")
 
     def test_dashboard_and_clock(self):
         hr = self.login("hr@demo.cm")

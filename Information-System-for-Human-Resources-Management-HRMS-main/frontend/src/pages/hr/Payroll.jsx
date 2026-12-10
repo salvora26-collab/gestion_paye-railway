@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BadgeCheck, Calculator, ChevronLeft, ChevronRight, Eye, Loader2, Wallet } from "lucide-react";
 import { api } from "../../api.js";
 import { useAuth } from "../../auth.jsx";
@@ -47,18 +47,40 @@ export default function Payroll() {
   const [period, setPeriod] = useState(today.slice(0, 7));
   const [busy, setBusy] = useState("");
   const [viewing, setViewing] = useState(null);
+  const [paidAt, setPaidAt] = useState("");
+  const [paidAtTouched, setPaidAtTouched] = useState(false);
   const q = useApi(() => api.get("/payslips/", { period }), [period]);
 
-  const run = async (what) => {
+  useEffect(() => {
+    if (q.loading || !Array.isArray(q.data) || paidAtTouched) return;
+    const dates = new Set(q.data.map((p) => p.paid_at || ""));
+    setPaidAt(dates.size === 1 ? [...dates][0] : "");
+  }, [q.data, q.loading, paidAtTouched]);
+
+  useEffect(() => {
+    setPaidAt("");
+    setPaidAtTouched(false);
+  }, [period]);
+
+  const run = async (what, drafts = 0) => {
     setBusy(what);
     try {
       if (what === "generate") {
         const r = await api.post("/payslips/generate/", { period });
         toast(t("payroll.generated", { c: r.created, u: r.updated, s: r.skipped_validated }));
       } else {
-        if (!(await confirm(t("payroll.validate_all_confirm", { month: i.month(period + "-01") }), { danger: false, label: t("payroll.validate_all") }))) return;
-        const r = await api.post("/payslips/validate-all/", { period });
-        toast(t("payroll.validated_n", { n: r.validated }));
+        if (drafts && !(await confirm(t("payroll.validate_all_confirm", { month: i.month(period + "-01") }), { danger: false, label: t("payroll.validate_all") }))) return;
+        const payload = { period };
+        if (paidAtTouched) payload.paid_at = paidAt || null;
+        const r = await api.post("/payslips/validate-all/", payload);
+        if (paidAtTouched) {
+          q.setData((rows) => rows.map((p) => ({ ...p, paid_at: r.paid_at })));
+          setPaidAt(r.paid_at || "");
+          setPaidAtTouched(false);
+          toast(t("payroll.validated_with_payment_date", { n: r.updated, validated: r.validated }));
+        } else {
+          toast(t("payroll.validated_n", { n: r.validated }));
+        }
       }
       q.reload();
     } catch (err) {
@@ -104,11 +126,20 @@ export default function Payroll() {
               <div className="card">
                 <div className="card-head">
                   <div><h3 style={{ textTransform: "capitalize" }}>{i.month(period + "-01")}</h3><span className="muted small">{t("payroll.amounts_in")}</span></div>
-                  <div className="row">
+                  <div className="row" style={{ flexWrap: "wrap", justifyContent: "flex-end", alignItems: "flex-end" }}>
+                    <label className="field" style={{ width: 220 }}>
+                      <span>{t("payroll.payment_date")}</span>
+                      <input className="input" type="date" value={paidAt} disabled={q.loading}
+                        onChange={(event) => {
+                          setPaidAt(event.target.value);
+                          setPaidAtTouched(true);
+                        }} />
+                    </label>
                     <button className="btn" onClick={() => run("generate")} disabled={!!busy}>
                       {busy === "generate" ? <Loader2 size={16} className="spin" /> : <Calculator size={16} />}{rows.length ? t("payroll.recompute") : t("payroll.generate")}
                     </button>
-                    <button className="btn primary" onClick={() => run("validate")} disabled={!!busy || !drafts}>
+                    <button className="btn primary" onClick={() => run("validate", drafts)}
+                      disabled={q.loading || !!busy || !rows.length || (!drafts && !paidAtTouched)}>
                       {busy === "validate" ? <Loader2 size={16} className="spin" /> : <BadgeCheck size={16} />}{t("payroll.validate_all")}
                     </button>
                   </div>
@@ -118,7 +149,8 @@ export default function Payroll() {
                   <div className="table-wrap" style={{ marginTop: 12 }}>
                     <table className="table compact payroll-table">
                       <thead><tr>
-                        <th>{t("field.employee")}</th><th className="center hide-md">{t("slip.base_salary")}</th><th className="center">{t("slip.bonus")}</th>
+                        <th>{t("field.employee")}</th><th className="center hide-md">{t("slip.base_salary")}</th>
+                        <th className="center hide-sm">{t("slip.transport")}</th><th className="center">{t("slip.bonus")}</th>
                         <th className="center">{t("slip.absences")}</th><th className="center hide-lg">{t("slip.social_short")}</th><th className="center" title={t("slip.advance")}>{t("slip.advance_short")}</th>
                         <th className="center">{t("slip.gross")}</th><th className="center">{t("slip.net")}</th><th className="center">{t("field.status")}</th><th className="center" />
                       </tr></thead>
@@ -127,6 +159,7 @@ export default function Payroll() {
                           <tr key={p.id}>
                             <td><Person name={p.employee_name} sub={`${t("contract." + p.contract_type)}${p.prorata_days < 28 ? " · " + t("payroll.prorata", { n: p.prorata_days }) : ""}`} /></td>
                             <td className="center hide-md">{i.amount(p.base_salary)}</td>
+                            <td className="center hide-sm">{Number(p.transport_allowance) ? i.amount(p.transport_allowance) : "—"}</td>
                             <td className="center"><AmountCell key={p.id + p.status + p.bonus} p={p} field="bonus" onSaved={replace} /></td>
                             <td className="center">{p.absence_days + p.unpaid_leave_days ? <span title={t("slip.absences_detail", { a: p.absence_days, u: p.unpaid_leave_days })}>−{i.amount(p.absence_deduction)}</span> : "—"}</td>
                             <td className="center hide-lg">−{i.amount(p.social_security)}</td>
@@ -136,7 +169,8 @@ export default function Payroll() {
                             <td className="center"><StatusBadge group="pstatus" value={p.status} /></td>
                             <td className="center">
                               <div className="actions">
-                                <button className="btn ghost sm icon" title={t("payroll.view")} aria-label={t("payroll.view")} onClick={() => setViewing(p)}><Eye size={15} /></button>
+                                <button className="btn ghost sm icon" title={t("payroll.view")} aria-label={t("payroll.view")}
+                                  onClick={() => setViewing(paidAtTouched ? { ...p, paid_at: paidAt || null } : p)}><Eye size={15} /></button>
                                 {p.status === "draft" && <button className="btn success sm icon" title={t("payroll.validate")} aria-label={t("payroll.validate")} onClick={() => validateOne(p)}><BadgeCheck size={15} /></button>}
                               </div>
                             </td>

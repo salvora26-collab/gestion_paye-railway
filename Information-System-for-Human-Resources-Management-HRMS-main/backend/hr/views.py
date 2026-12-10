@@ -22,10 +22,9 @@ from accounts.permissions import CanManageHR, CanManagePayroll
 from . import rules
 from accounts.models import CompanyLeader
 
-from .models import Application, Attendance, Contract, EmployeeProfile, JobOffer, Leave, Payslip, Service
-from .serializers import (ApplicationSerializer, AttendanceSerializer, ContractSerializer, EmployeeProfileSerializer,
-                          JobOfferSerializer, LeaveSerializer, MyLeaveSerializer, PayslipSerializer,
-                          PublicApplicationSerializer, PublicJobOfferSerializer, ServiceSerializer)
+from .models import Attendance, Contract, EmployeeProfile, Leave, Payslip, Service
+from .serializers import (AttendanceSerializer, ContractSerializer, EmployeeProfileSerializer,
+                          LeaveSerializer, MyLeaveSerializer, PayslipSerializer, ServiceSerializer)
 
 User = get_user_model()
 
@@ -112,7 +111,9 @@ class ServiceViewSet(viewsets.ModelViewSet):
     permission_classes = [HROrReadOnly]
 
     def get_queryset(self):
-        qs = Service.objects.annotate(employee_count=Count("employees", filter=Q(employees__status="active")))
+        qs = Service.objects.select_related("manager__user").annotate(
+            employee_count=Count("employees", filter=Q(employees__status="active")),
+        )
         cid = company_id(self.request)
         if cid is not None:
             qs = qs.filter(company_id=cid)
@@ -120,13 +121,19 @@ class ServiceViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         cid = company_id(self.request)
+        if cid is None:
+            cid = serializer.validated_data["manager"].company_id
         serializer.save(company_id=cid)
 
     def perform_update(self, serializer):
         cid = company_id(self.request)
         if cid is not None and serializer.instance.company_id != cid:
             raise ValidationError({"detail": "Service appartenant à une autre entreprise."})
-        serializer.save()
+        manager = serializer.validated_data.get("manager", serializer.instance.manager)
+        target_company_id = cid if cid is not None else (
+            manager.company_id if manager else serializer.instance.company_id
+        )
+        serializer.save(company_id=target_company_id)
 
 
 # ------------------------------------------------------------------------------ employees
@@ -403,6 +410,8 @@ class PayslipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
 
     def perform_update(self, serializer):
         p = serializer.instance
+        if "paid_at" in serializer.validated_data:
+            raise ValidationError({"paid_at": "Set this date for the selected payroll period."})
         if p.status == Payslip.Status.VALIDATED:
             raise rules.RuleError("already_validated", "A validated payslip cannot be changed.")
         for k, v in serializer.validated_data.items():
@@ -418,169 +427,46 @@ class PayslipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
         return Response(self.get_serializer(rules.validate_payslip(self.get_object())).data)
 
     @action(detail=False, methods=["post"], url_path="validate-all")
+    @transaction.atomic
     def validate_all(self, request):
         period = parse_month(request.data.get("period"))
-        n = 0
-        qs = Payslip.objects.filter(period=period, status=Payslip.Status.DRAFT)
+        all_slips = Payslip.objects.filter(period=period)
         cid = company_id(request)
         if cid is not None:
-            qs = qs.filter(employee__user__company_id=cid)
-        for p in qs:
+            all_slips = all_slips.filter(employee__user__company_id=cid)
+
+        updated = 0
+        paid_at = None
+        if "paid_at" in request.data:
+            raw_paid_at = request.data.get("paid_at")
+            if raw_paid_at in (None, ""):
+                paid_at = None
+            elif isinstance(raw_paid_at, str):
+                try:
+                    paid_at = date.fromisoformat(raw_paid_at)
+                except ValueError:
+                    raise ValidationError({"paid_at": "Use the format YYYY-MM-DD or null."})
+            else:
+                raise ValidationError({"paid_at": "Use the format YYYY-MM-DD or null."})
+
+            if cid is None:
+                company_ids = set(all_slips.values_list("employee__user__company_id", flat=True).distinct())
+                if len(company_ids) != 1 or None in company_ids:
+                    raise ValidationError({"company": "A payment date can only be applied to one company at a time."})
+            if not all_slips.exists():
+                raise ValidationError({"period": "Generate payslips for this month before setting a payment date."})
+            updated = all_slips.update(paid_at=paid_at)
+
+        n = 0
+        drafts = all_slips.filter(status=Payslip.Status.DRAFT)
+        for p in drafts:
             rules.validate_payslip(p)
             n += 1
-        return Response({"validated": n})
-
-
-# ------------------------------------------------------------------------------ recruitment
-class JobOfferViewSet(viewsets.ModelViewSet):
-    serializer_class = JobOfferSerializer
-    permission_classes = [IsHR]
-
-    def get_queryset(self):
-        qs = JobOffer.objects.select_related("service").annotate(applications_count=Count("applications"))
-        cid = company_id(self.request)
-        if cid is not None:
-            qs = qs.filter(service__company_id=cid)
-        return qs
-
-
-class ApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.UpdateModelMixin, viewsets.GenericViewSet):
-    serializer_class = ApplicationSerializer
-    permission_classes = [IsHR]
-    http_method_names = ["get", "post", "patch", "head", "options"]
-
-    def get_queryset(self):
-        qs = Application.objects.select_related("offer")
-        cid = company_id(self.request)
-        if cid is not None:
-            qs = qs.filter(offer__service__company_id=cid)
-        p = self.request.query_params
-        if p.get("offer"):
-            qs = qs.filter(offer_id=p["offer"])
-        if p.get("status"):
-            qs = qs.filter(status=p["status"])
-        return qs
-
-    def perform_update(self, serializer):
-        if serializer.validated_data.get("status") == Application.Status.HIRED:
-            raise rules.RuleError("use_hire", "Use the hire action to hire a candidate.")
-        serializer.save()
-
-    @action(detail=True, methods=["get"])
-    def cv(self, request, pk=None):
-        app = self.get_object()
-        if not app.cv:
-            raise NotFound("No CV.")
-        return FileResponse(app.cv.open("rb"), content_type="application/pdf", as_attachment=False,
-                            filename=f"CV-{app.first_name}-{app.last_name}.pdf")
-
-    @action(detail=True, methods=["post"])
-    @transaction.atomic
-    def hire(self, request, pk=None):
-        """Turn a candidate into an employee (+ login, + contract) in one step."""
-        app = self.get_object()
-        if app.status == Application.Status.HIRED:
-            raise rules.RuleError("already_hired", "This candidate has already been hired.")
-        offer = app.offer
-        service_id = request.data.get("service") or offer.service_id
-        if not service_id:
-            raise ValidationError({"service": "Choose the service of the new employee."})
-        cid = company_id(request)
-        if cid is not None and offer.service.company_id != cid:
-            raise ValidationError({"detail": "Cette candidature appartient à une autre entreprise."})
-        service = get_object_or_404(Service, pk=service_id)
-        if cid is not None and service.company_id != cid:
-            raise ValidationError({"service": "Ce service appartient à une autre entreprise."})
-        if User.objects.filter(email__iexact=app.email).exists():
-            raise ValidationError({"email": "A user account already uses this email."})
-        start = parse_day(request.data.get("start_date"))
-        if service.company_id is None:
-            raise ValidationError({"service": "The selected service is not assigned to a company."})
-        leader = get_object_or_404(
-            CompanyLeader.objects.filter(company_id=service.company_id, user__is_active=True),
-            pk=request.data.get("leader"),
-        )
-        if service.company_id != offer.service.company_id:
-            raise ValidationError({"service": "The service must belong to the job offer's company."})
-        password = new_password()
-        user = User.objects.create_user(
-            username=app.email,
-            email=app.email,
-            password=password,
-            first_name=app.first_name,
-            last_name=app.last_name,
-            role="",
-            company_id=service.company_id,
-            must_change_password=True,
-        )
-        emp = EmployeeProfile.objects.create(
-            user=user,
-            leader=leader,
-            phone=app.phone,
-            service=service,
-            position=offer.title,
-            hire_date=start,
-        )
-        result = {"employee": emp.id}
-        salary = request.data.get("monthly_salary")
-        if salary not in (None, ""):
-            ctype = request.data.get("contract_type") or offer.contract_type
-            end = request.data.get("end_date") or None
-            c = Contract(employee=emp, type=ctype, start_date=start, end_date=date.fromisoformat(end) if end else None,
-                         monthly_salary=salary)
-            rules.validate_contract(c)
-            c.save()
-            result["contract"] = c.id
-        result["temporary_password"] = password
-        app.status, app.employee = Application.Status.HIRED, emp
-        app.save()
-        return Response(result, status=status.HTTP_201_CREATED)
-
-
-@api_view(["GET"])
-@permission_classes([AllowAny])
-def public_jobs(request):
-    today = timezone.localdate()
-    qs = JobOffer.objects.filter(
-        status=JobOffer.Status.OPEN,
-        deadline__gte=today,
-        service__company__is_active=True,
-    ).select_related("service")
-    return Response(PublicJobOfferSerializer(qs, many=True).data)
-
-
-@api_view(["GET"])
-@permission_classes([AllowAny])
-def public_job(request, pk):
-    offer = get_object_or_404(JobOffer, pk=pk, service__company__is_active=True)
-    if not offer.is_open:
-        raise NotFound("This offer is closed.")
-    return Response(PublicJobOfferSerializer(offer).data)
-
-
-class ApplyThrottle(SimpleRateThrottle):
-    """At most 20 applications per hour from one address."""
-    scope = "apply"
-
-    def get_cache_key(self, request, view):
-        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
-
-
-@api_view(["POST"])
-@permission_classes([AllowAny])
-@throttle_classes([ApplyThrottle])
-@parser_classes([MultiPartParser, FormParser, JSONParser])
-def public_apply(request, pk):
-    offer = get_object_or_404(JobOffer, pk=pk, service__company__is_active=True)
-    if not offer.is_open:
-        raise rules.RuleError("offer_closed", "This offer is closed.")
-    ser = PublicApplicationSerializer(data=request.data)
-    ser.is_valid(raise_exception=True)
-    if Application.objects.filter(offer=offer, email=ser.validated_data["email"]).exists():
-        raise rules.RuleError("already_applied", "You have already applied to this offer.", "email")
-    ser.save(offer=offer)
-    return Response({"ok": True}, status=status.HTTP_201_CREATED)
-
+        return Response({
+            "validated": n,
+            "updated": updated,
+            "paid_at": paid_at.isoformat() if paid_at else None,
+        })
 
 
 @api_view(["GET"])
@@ -638,8 +524,6 @@ def dashboard(request):
         "contracts_by_type": dict(Counter(c.type for c in contracts)),
         "contracts_ending": [{"id": c.id, "employee": c.employee_id, "employee_name": c.employee.full_name, "type": c.type,
                               "end_date": c.end_date.isoformat()} for c in ending[:8]],
-        "open_offers": (JobOffer.objects.filter(service__company_id=cid) if cid is not None else JobOffer.objects).filter(status="open", deadline__gte=today).count(),
-        "new_applications": (Application.objects.filter(offer__service__company_id=cid) if cid is not None else Application.objects).filter(status=Application.Status.RECEIVED).count(),
         "attendance_today": {"working_day": rules.is_working_day(today), **Counter(r["state"] for r in sheet)},
         "headcount_by_service": list((Service.objects.filter(company_id=cid) if cid is not None else Service.objects)
                                      .annotate(n=Count("employees", filter=Q(employees__status="active")))

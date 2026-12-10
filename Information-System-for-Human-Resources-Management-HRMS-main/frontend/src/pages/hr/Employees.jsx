@@ -65,6 +65,22 @@ export function EmployeeForm({ employee, onClose, onSaved }) {
           <Select name="role" value={role} onChange={(event) => setRole(event.target.value)} options={roleOptions} />
         </Field>
         <Field label={t("field.position")} name="position"><Input name="position" defaultValue={e.position} /></Field>
+        <Field label={t("field.matricule")} name="matricule"><Input name="matricule" defaultValue={e.matricule} /></Field>
+        <Field label={t("field.cnps_number")} name="cnps_number"><Input name="cnps_number" defaultValue={e.cnps_number} /></Field>
+        <Field label={t("field.professional_category")} name="professional_category">
+          <Input name="professional_category" defaultValue={e.professional_category} />
+        </Field>
+        <Field label={t("field.bank_name")} name="bank_name"><Input name="bank_name" defaultValue={e.bank_name} /></Field>
+        <Field label={t("field.payment_method")} name="payment_method">
+          <Select name="payment_method" defaultValue={e.payment_method || ""} placeholder={t("common.choose")} options={[
+            ["bank_transfer", t("payment.bank_transfer")],
+            ["cash", t("payment.cash")],
+            ["cheque", t("payment.cheque")],
+            ["mobile_money", t("payment.mobile_money")],
+            ["postal_order", t("payment.postal_order")],
+            ["other", t("payment.other")],
+          ]} />
+        </Field>
         <Field label={t("field.hire_date")} name="hire_date"><Input name="hire_date" type="date" required defaultValue={e.hire_date || today} /></Field>
         <Field label={t("field.birth_date")} name="birth_date" full><Input name="birth_date" type="date" max={today} defaultValue={e.birth_date || ""} /></Field>
         <Field label={t("field.address")} name="address" full><Input name="address" defaultValue={e.address} /></Field>

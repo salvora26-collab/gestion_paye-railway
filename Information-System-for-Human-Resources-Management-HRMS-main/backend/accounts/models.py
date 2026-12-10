@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.apps import apps
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.core.exceptions import ValidationError
@@ -32,6 +34,16 @@ class Company(models.Model):
         "Nombre de jours de travail de référence par mois",
         validators=[MinValueValidator(1), MaxValueValidator(31)],
     )
+    cnps_rate = models.DecimalField(
+        "Taux CNPS (%)",
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("4.20"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
+        help_text="Taux de cotisation CNPS appliqué aux bulletins de paie de cette entreprise.",
+    )
+    phone = models.CharField("téléphone", max_length=30, blank=True)
+    email = models.EmailField("adresse e-mail", blank=True)
 
     # Informations administratives
     tax_identification_number = models.CharField(
@@ -41,10 +53,13 @@ class Company(models.Model):
         validators=[RegexValidator(r"^[A-Za-z0-9 \-/.]+$", "Numéro d'identification invalide.")],
         help_text="Format adapté au pays de l'entreprise.",
     )
+    rccm = models.CharField("RCCM", max_length=50, blank=True)
+    cnps_employer_number = models.CharField("numéro CNPS employeur", max_length=50, blank=True)
 
     # Localisation
     country = models.CharField("pays", max_length=100, blank=True)
     localisation = models.CharField("localisation", max_length=100, blank=True)
+    city = models.CharField("ville", max_length=100, blank=True)
     postal_box = models.CharField("boîte postale", max_length=20, blank=True)
 
     # Présence numérique

@@ -12,14 +12,13 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
 from accounts.models import Company, CompanyLeader
 from hr import rules
-from hr.models import Application, Attendance, Contract, EmployeeProfile, JobOffer, Leave, Payslip, Service
+from hr.models import Attendance, Contract, EmployeeProfile, Leave, Payslip, Service
 
 User = get_user_model()
 PASSWORD = "demo1234"
@@ -71,23 +70,6 @@ SKILLS = {0: "Stratégie, Management", 1: "Droit du travail, Paie, Recrutement",
           6: "Achats, Gestion de stock, Transport"}
 
 
-def tiny_pdf(text: str) -> bytes:
-    """A valid one-page PDF with a line of text (stands in for a candidate's CV)."""
-    stream = f"BT /F1 18 Tf 72 720 Td ({text}) Tj ET".encode("latin-1", "replace")
-    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-            b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
-            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
-    out, offsets = b"%PDF-1.4\n", []
-    for i, o in enumerate(objs, 1):
-        offsets.append(len(out))
-        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
-    xref = len(out)
-    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
-    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
-    return out
-
-
 def working_days_back(today: date, n: int) -> list[date]:
     days, d = [], today - timedelta(days=1)
     while len(days) < n:
@@ -107,7 +89,7 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, reset=False, seed=7, **opts):
         if reset:
-            for m in (Application, JobOffer, Payslip, Attendance, Leave, Contract):
+            for m in (Payslip, Attendance, Leave, Contract):
                 m.objects.all().delete()
             EmployeeProfile.objects.all().delete()
             CompanyLeader.objects.exclude(directed_companies__isnull=False).delete()
@@ -216,6 +198,16 @@ class Command(BaseCommand):
                 skills=SKILLS[s])
             employees.append((emp, salary))
 
+        for service in services:
+                team = [emp for emp, _ in employees if emp.service_id == service.id]
+                manager = next(
+                    (emp for emp in team if emp.position.lower().startswith(("directeur", "responsable"))),
+                    team[0] if team else None,
+                )
+                if manager:
+                    service.manager = manager
+                    service.save(update_fields=["manager"])
+
         # contracts: mostly CDI; a few fixed-term contracts end soon; interns
         for k, (emp, salary) in enumerate(employees):
             if emp.first_name == "Ines":
@@ -307,40 +299,8 @@ class Command(BaseCommand):
                     p.advance = Decimal(20000)
                 rules.validate_payslip(p)
 
-        # recruitment
-        offers = [
-            JobOffer.objects.create(title="Développeur·se Python / Django", service=services[2], contract_type="CDI",
-                                    location="Douala (Bonanjo)", deadline=today + timedelta(days=24),
-                                    description="Vous rejoignez l'équipe informatique pour développer nos applications internes (RH, finance, logistique).",
-                                    requirements="Python, Django, SQL ; bonus : React, Docker. 2 ans d'expérience."),
-            JobOffer.objects.create(title="Comptable confirmé·e", service=services[3], contract_type="CDI", location="Yaoundé",
-                                    deadline=today + timedelta(days=15),
-                                    description="Tenue de la comptabilité générale, déclarations fiscales et sociales, clôtures mensuelles.",
-                                    requirements="Licence en comptabilité, 3 ans d'expérience, maîtrise d'un ERP."),
-            JobOffer.objects.create(title="Stage : analyse de données RH", service=services[1], contract_type="STAGE",
-                                    location="Yaoundé (hybride)", deadline=today + timedelta(days=40),
-                                    description="Stage de 6 mois : tableaux de bord RH, analyse de l'absentéisme et du turnover.",
-                                    requirements="Master 1 ou 2 en mathématiques appliquées, statistique ou informatique. Python ou R."),
-            JobOffer.objects.create(title="Technicien·ne de maintenance", service=services[5], contract_type="CDD",
-                                    location="Bafoussam", deadline=today - timedelta(days=10), status=JobOffer.Status.CLOSED,
-                                    description="Maintenance préventive et corrective des lignes de production.",
-                                    requirements="BTS en électromécanique."),
-        ]
-        candidates = [("Adel", "Hamdi", 0, "interview"), ("Nour", "Benyahia", 0, "shortlisted"), ("Sami", "Rezig", 0, "received"),
-                      ("Kenza", "Mokrani", 1, "received"), ("Omar", "Ait Ouali", 1, "rejected"), ("Lydia", "Sahraoui", 2, "received"),
-                      ("Ryad", "Boudjemaa", 2, "shortlisted"), ("Anis", "Taleb", 3, "hired")]
-        for first, last, o, status in candidates:
-            a = Application(offer=offers[o], first_name=first, last_name=last, status=status,
-                            email=f"{first}.{last}".lower().replace(" ", "") + "@mail-demo.cm",
-                            phone=f"+237 6{rng.randint(50, 99)} {rng.randint(10, 99)} {rng.randint(10, 99)} {rng.randint(10, 99)}",
-                            cover_letter="Madame, Monsieur, votre offre correspond à mon parcours et je serais heureux·se d'en discuter.")
-            if status == "interview":
-                a.interview_at = timezone.make_aware(datetime.combine(today + timedelta(days=4), time(10, 0)))
-            a.cv.save(f"cv-{first}-{last}.pdf", ContentFile(tiny_pdf(f"CV - {first} {last}")), save=False)
-            a.save()
         if opts.get("verbosity", 1) > 0:
             self.stdout.write(self.style.SUCCESS(
                 f"{EmployeeProfile.objects.count()} employees, {Contract.objects.count()} contracts, {Leave.objects.count()} leaves, "
-                f"{Attendance.objects.count()} attendance records, {Payslip.objects.count()} payslips, "
-                f"{JobOffer.objects.count()} offers, {Application.objects.count()} applications. "
+                f"{Attendance.objects.count()} attendance records, {Payslip.objects.count()} payslips. "
                 f"Logins: hr@demo.cm / {PASSWORD} and employe@demo.cm / {PASSWORD}"))

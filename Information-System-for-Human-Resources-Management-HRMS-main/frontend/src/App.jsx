@@ -5,7 +5,6 @@ import { I18nProvider } from "./i18n.jsx";
 import { AppShell, BootScreen, PublicLayout } from "./layout.jsx";
 import { Loading, ToastProvider } from "./ui.jsx";
 import Landing from "./pages/public/Landing.jsx";
-import JobPage from "./pages/public/JobPage.jsx";
 import Login from "./pages/public/Login.jsx";
 import ChangePassword from "./pages/ChangePassword.jsx";
 import Employees from "./pages/hr/Employees.jsx";
@@ -15,7 +14,6 @@ import Contracts from "./pages/hr/Contracts.jsx";
 import Leaves from "./pages/hr/Leaves.jsx";
 import Attendance from "./pages/hr/Attendance.jsx";
 import Payroll from "./pages/hr/Payroll.jsx";
-import Recruitment from "./pages/hr/Recruitment.jsx";
 import Accounts from "./pages/hr/Accounts.jsx";
 import MyHome from "./pages/me/MyHome.jsx";
 import MyLeaves from "./pages/me/MyLeaves.jsx";
@@ -84,7 +82,6 @@ function Root() {
     <Routes>
       <Route element={<PublicLayout />}>
         <Route path="/" element={<Landing />} />
-        <Route path="/jobs/:id" element={<JobPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/portail-personnel" element={<RequirePersonnelPortal />} />
       </Route>
@@ -101,7 +98,6 @@ function Root() {
           <Route path="payroll" element={<RequirePayroll />}>
             <Route index element={<Payroll />} />
           </Route>
-          <Route path="recruitment" element={<Recruitment />} />
           <Route path="accounts" element={<RequireCompanyAdmin />}>
             <Route index element={<Accounts />} />
           </Route>

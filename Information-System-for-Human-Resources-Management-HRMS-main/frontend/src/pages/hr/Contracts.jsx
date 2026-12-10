@@ -10,14 +10,70 @@ import {
 
 export const CONTRACT_TYPES = ["CDI", "CDD", "STAGE", "INTERIM"];
 
+function irppTsRateForSalary(salary) {
+  if (salary === "" || !Number.isFinite(Number(salary))) return null;
+  const amount = Number(salary);
+  if (amount <= 2_000_000) return 10;
+  if (amount <= 3_000_000) return 15;
+  if (amount <= 5_000_000) return 25;
+  return 35;
+}
+
+function audiovisualFeeForSalary(salary) {
+  if (salary === "" || !Number.isFinite(Number(salary))) return null;
+  const amount = Number(salary);
+  const brackets = [
+    [62_000, 0],
+    [100_000, 750],
+    [200_000, 1_950],
+    [300_000, 3_250],
+    [400_000, 4_550],
+    [500_000, 5_850],
+    [600_000, 7_150],
+    [700_000, 8_450],
+    [800_000, 9_750],
+    [900_000, 11_050],
+    [1_000_000, 12_350],
+  ];
+  const bracket = brackets.find(([upperLimit]) => amount <= upperLimit);
+  return bracket ? bracket[1] : 13_000;
+}
+
+function tdlAmountForSalary(salary) {
+  if (salary === "" || !Number.isFinite(Number(salary))) return null;
+  const amount = Number(salary);
+  if (amount < 62_000) return 0;
+  const brackets = [
+    [75_000, 3_000],
+    [100_000, 6_000],
+    [125_000, 9_000],
+    [150_000, 12_000],
+    [200_000, 15_000],
+    [250_000, 18_000],
+    [300_000, 24_000],
+    [500_000, 27_000],
+  ];
+  const bracket = brackets.find(([upperLimit]) => amount <= upperLimit);
+  return bracket ? bracket[1] : 30_000;
+}
+
+function TruncatedHint({ text }) {
+  return <small className="hint hint-truncated" title={text}>{text}</small>;
+}
+
 /** Create or edit a contract. The backend refuses overlapping contracts (one active contract at a time). */
 export function ContractForm({ contract, employeeId, onClose, onSaved }) {
-  const { t } = useI18n();
+  const i = useI18n();
+  const { t } = i;
   const { today } = useAuth();
   const editing = !!contract;
   const c = contract || {};
   const [type, setType] = useState(c.type || "CDI");
+  const [monthlySalary, setMonthlySalary] = useState(c.monthly_salary == null ? "" : String(c.monthly_salary));
   const employees = useApi(() => (employeeId || editing ? Promise.resolve([]) : api.get("/employees/", { status: "active" })));
+  const irppTsRate = irppTsRateForSalary(monthlySalary);
+  const audiovisualFee = audiovisualFeeForSalary(monthlySalary);
+  const tdlAmount = tdlAmountForSalary(monthlySalary);
   return (
     <FormModal title={editing ? t("contracts.edit") : t("contracts.new")} onClose={onClose}
       submit={async (fd) => {
@@ -37,12 +93,31 @@ export function ContractForm({ contract, employeeId, onClose, onSaved }) {
           <Select name="type" value={type} onChange={(e) => setType(e.target.value)} options={CONTRACT_TYPES.map((k) => [k, t("contract." + k + "_long")])} />
         </Field>
         <Field label={t("field.monthly_salary")} name="monthly_salary">
-          <Input name="monthly_salary" type="number" min="0" step="100" required defaultValue={c.monthly_salary} />
+          <Input name="monthly_salary" type="number" min="0" step="100" required value={monthlySalary} onChange={(e) => setMonthlySalary(e.target.value)} />
+        </Field>
+        <Field label={t("field.transport_allowance")} name="transport_allowance">
+          <Input name="transport_allowance" type="number" min="0" step="100" required defaultValue={c.transport_allowance ?? "0"} />
         </Field>
         <Field label={t("field.start_date")} name="start_date"><Input name="start_date" type="date" required defaultValue={c.start_date || today} /></Field>
-        <Field label={t("field.end_date")} name="end_date" hint={type === "CDI" ? t("contracts.cdi_hint") : t("contracts.end_required")}>
+        
+          <Field label={t("field.end_date")} name="end_date">
           <Input name="end_date" type="date" required={type !== "CDI"} defaultValue={c.end_date || ""} />
+            <TruncatedHint text={type === "CDI" ? t("contracts.cdi_hint") : t("contracts.end_required")} />
         </Field>
+          <Field label={t("field.irpp_ts_rate")}>
+          <Input type="text" readOnly value={irppTsRate === null ? "—" : `${irppTsRate} %`} />
+            <TruncatedHint text={t("contracts.irpp_ts_rule")} />
+        </Field>
+        <Field label={t("field.audiovisual_fee")}>
+          <Input type="text" readOnly value={audiovisualFee === null ? "—" : i.money(audiovisualFee)} />
+          <TruncatedHint text={t("contracts.audiovisual_fee_rule")} />
+        </Field>
+        <Field label={t("field.tdl_amount")}>
+          <Input type="text" readOnly value={tdlAmount === null ? "—" : i.money(tdlAmount)} />
+          <TruncatedHint text={t("contracts.tdl_rule")} />
+        </Field>
+        
+      
         <Field label={t("field.notes")} name="notes" full><Textarea name="notes" rows={2} defaultValue={c.notes} /></Field>
       </div>
       <Notice>{t("contracts.rule")}</Notice>
@@ -59,7 +134,11 @@ export function ContractRows({ rows, onEdit, onArchive, showEmployee = true }) {
         <thead><tr>
           {showEmployee && <th>{t("field.employee")}</th>}
           <th className="center">{t("field.type")}</th><th className="right nowrap">{t("field.start_date")}</th><th className="right nowrap">{t("field.end_date")}</th>
-          <th className="right">{t("field.monthly_salary")}</th><th className="right hide-sm">{t("field.daily_salary")}</th>
+          <th className="right">{t("field.monthly_salary")}</th><th className="right hide-sm">{t("field.transport_allowance_short")}</th>
+          <th className="right hide-sm">{t("field.daily_salary")}</th>
+          <th className="center hide-sm">{t("field.irpp_ts_short")}</th>
+          <th className="right hide-sm">{t("field.audiovisual_fee_short")}</th>
+          <th className="right hide-sm">{t("field.tdl_short")}</th>
           <th className="center">{t("field.state")}</th><th />
         </tr></thead>
         <tbody>
@@ -70,7 +149,11 @@ export function ContractRows({ rows, onEdit, onArchive, showEmployee = true }) {
               <td className="right nowrap">{i.date(c.start_date)}</td>
               <td className="right nowrap">{c.end_date ? i.date(c.end_date) : <span className="muted">{t("contracts.open_ended")}</span>}</td>
               <td className="num">{i.amount(c.monthly_salary)}</td>
+              <td className="num hide-sm">{i.amount(c.transport_allowance)}</td>
               <td className="num hide-sm">{i.amount(c.daily_salary)}</td>
+              <td className="center hide-sm">{i.num(c.irpp_ts_rate)} %</td>
+              <td className="num hide-sm">{i.money(c.audiovisual_fee)}</td>
+              <td className="num hide-sm">{i.money(c.tdl_amount)}</td>
               <td className="center"><StatusBadge group="cstate" value={c.state} /></td>
               <td>
                 {c.state !== "archived" && (

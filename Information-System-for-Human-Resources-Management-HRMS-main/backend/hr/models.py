@@ -8,14 +8,21 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.apps import apps
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
 
 
+def cv_path(instance, filename):
+    return f"cvs/{timezone.now():%Y/%m}/application-{instance.offer_id}-{timezone.now():%H%M%S%f}.pdf"
+
+
 class Service(models.Model):
     company = models.ForeignKey("accounts.Company", null=True, blank=True, on_delete=models.PROTECT,
                                 related_name="services")
+    manager = models.ForeignKey("EmployeeProfile", null=True, blank=True, on_delete=models.PROTECT,
+                                related_name="managed_services")
     name = models.CharField(max_length=100)
     description = models.TextField(blank=True)
 
@@ -28,6 +35,16 @@ class Service(models.Model):
     def __str__(self):
         return self.name
 
+    def clean(self):
+        super().clean()
+        if not self.company_id:
+            raise ValidationError({"company": "A service must belong to a company."})
+        if self.manager_id:
+            if self.manager.company_id != self.company_id:
+                raise ValidationError({"manager": "The service manager must belong to the same company."})
+        elif EmployeeProfile.objects.filter(user__company_id=self.company_id).exists():
+            raise ValidationError({"manager": "Choose an employee from this company as the service manager."})
+
 
 class EmployeeProfile(models.Model):
     class Role(models.TextChoices):
@@ -36,6 +53,14 @@ class EmployeeProfile(models.Model):
         COMPANY_ADMIN = "company_admin", "Administrateur de compte entreprise"
         HR_MANAGER = "hr_manager", "Responsable Capital Humain"
         PAYROLL_MANAGER = "payroll_manager", "Responsable Paie et Conformité"
+
+    class PaymentMethod(models.TextChoices):
+        BANK_TRANSFER = "bank_transfer", "Virement bancaire"
+        CASH = "cash", "Espèces"
+        CHEQUE = "cheque", "Chèque"
+        MOBILE_MONEY = "mobile_money", "Mobile Money"
+        POSTAL_ORDER = "postal_order", "Mandat postal"
+        OTHER = "other", "Autre"
 
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
@@ -49,6 +74,11 @@ class EmployeeProfile(models.Model):
     address = models.TextField(blank=True)
     service = models.ForeignKey(Service, on_delete=models.PROTECT, related_name="employees")  # rule: every employee has a service
     position = models.CharField(max_length=120, blank=True)
+    matricule = models.CharField(max_length=50, blank=True)
+    cnps_number = models.CharField(max_length=50, blank=True)
+    professional_category = models.CharField(max_length=100, blank=True)
+    bank_name = models.CharField(max_length=120, blank=True)
+    payment_method = models.CharField(max_length=20, choices=PaymentMethod.choices, blank=True, default="")
     hire_date = models.DateField(default=date.today)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
     skills = models.CharField(max_length=300, blank=True, help_text="comma-separated")
@@ -92,6 +122,11 @@ class EmployeeProfile(models.Model):
         return self.user.company_id
 
 
+
+
+
+
+
 class Contract(models.Model):
     class Type(models.TextChoices):
         CDI = "CDI", "CDI"            # permanent
@@ -104,6 +139,37 @@ class Contract(models.Model):
     start_date = models.DateField()
     end_date = models.DateField(null=True, blank=True)      # empty for a CDI
     monthly_salary = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0"))])
+    transport_allowance = models.DecimalField(
+        "Transport mensuel",
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0"))],
+    )
+    irpp_ts_rate = models.DecimalField(
+        "IRPP/TS",
+        max_digits=4,
+        decimal_places=2,
+        default=Decimal("10.00"),
+        editable=False,
+        help_text="Impôt sur le revenu des personnes physiques (IRPP/TS), taux déterminé automatiquement selon le salaire mensuel.",
+    )
+    audiovisual_fee = models.DecimalField(
+        "Redevance Audiovisuelle",
+        max_digits=8,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        editable=False,
+        help_text="Montant déterminé automatiquement selon le salaire mensuel.",
+    )
+    tdl_amount = models.DecimalField(
+        "TDL",
+        max_digits=8,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        editable=False,
+        help_text="Montant déterminé automatiquement selon le salaire mensuel.",
+    )
     archived = models.BooleanField(default=False)
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -113,6 +179,64 @@ class Contract(models.Model):
 
     def __str__(self):
         return f"{self.type} – {self.employee}"
+
+    def _irpp_ts_rate_for_salary(self) -> Decimal:
+        salary = Decimal(str(self.monthly_salary))
+        if salary <= Decimal("2000000"):
+            return Decimal("10.00")
+        if salary <= Decimal("3000000"):
+            return Decimal("15.00")
+        if salary <= Decimal("5000000"):
+            return Decimal("25.00")
+        return Decimal("35.00")
+
+    def _audiovisual_fee_for_salary(self) -> Decimal:
+        salary = Decimal(str(self.monthly_salary))
+        brackets = (
+            (Decimal("62000"), Decimal("0.00")),
+            (Decimal("100000"), Decimal("750.00")),
+            (Decimal("200000"), Decimal("1950.00")),
+            (Decimal("300000"), Decimal("3250.00")),
+            (Decimal("400000"), Decimal("4550.00")),
+            (Decimal("500000"), Decimal("5850.00")),
+            (Decimal("600000"), Decimal("7150.00")),
+            (Decimal("700000"), Decimal("8450.00")),
+            (Decimal("800000"), Decimal("9750.00")),
+            (Decimal("900000"), Decimal("11050.00")),
+            (Decimal("1000000"), Decimal("12350.00")),
+        )
+        for upper_limit, amount in brackets:
+            if salary <= upper_limit:
+                return amount
+        return Decimal("13000.00")
+
+    def _tdl_amount_for_salary(self) -> Decimal:
+        salary = Decimal(str(self.monthly_salary))
+        if salary < Decimal("62000"):
+            return Decimal("0.00")
+        brackets = (
+            (Decimal("75000"), Decimal("3000.00")),
+            (Decimal("100000"), Decimal("6000.00")),
+            (Decimal("125000"), Decimal("9000.00")),
+            (Decimal("150000"), Decimal("12000.00")),
+            (Decimal("200000"), Decimal("15000.00")),
+            (Decimal("250000"), Decimal("18000.00")),
+            (Decimal("300000"), Decimal("24000.00")),
+            (Decimal("500000"), Decimal("27000.00")),
+        )
+        for upper_limit, amount in brackets:
+            if salary <= upper_limit:
+                return amount
+        return Decimal("30000.00")
+
+    def save(self, *args, **kwargs):
+        self.irpp_ts_rate = self._irpp_ts_rate_for_salary()
+        self.audiovisual_fee = self._audiovisual_fee_for_salary()
+        self.tdl_amount = self._tdl_amount_for_salary()
+        update_fields = kwargs.get("update_fields")
+        if update_fields:
+            kwargs["update_fields"] = set(update_fields) | {"irpp_ts_rate", "audiovisual_fee", "tdl_amount"}
+        return super().save(*args, **kwargs)
 
     @property
     def daily_salary(self) -> Decimal:
@@ -128,6 +252,11 @@ class Contract(models.Model):
         if self.end_date and self.end_date < on:
             return "ended"
         return "active"
+
+
+
+
+
 
 
 class Leave(models.Model):
@@ -159,6 +288,8 @@ class Leave(models.Model):
 
     class Meta:
         ordering = ["-start_date"]
+        verbose_name = "Gestion des congés et absences"
+        verbose_name_plural = "Gestion des congés et absences"
 
     def __str__(self):
         return f"{self.get_type_display()} {self.employee} ({self.start_date} → {self.end_date})"
@@ -178,6 +309,8 @@ class Attendance(models.Model):
 
     class Meta:
         ordering = ["-date"]
+        verbose_name = "Présences et absences"
+        verbose_name_plural = "Présences et absences"
         constraints = [models.UniqueConstraint(fields=["employee", "date"], name="one_attendance_per_day")]
 
     @property
@@ -197,6 +330,7 @@ class Payslip(models.Model):
     period = models.DateField(help_text="first day of the month")
     contract_type = models.CharField(max_length=10, blank=True)
     base_salary = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    transport_allowance = models.DecimalField("Transport", max_digits=12, decimal_places=2, default=0)
     prorata_days = models.PositiveIntegerField(default=0)
     monthly_working_days = models.PositiveSmallIntegerField("Jours de référence par mois")
     bonus = models.DecimalField(max_digits=12, decimal_places=2, default=0, validators=[MinValueValidator(Decimal("0"))])
@@ -207,6 +341,22 @@ class Payslip(models.Model):
     absence_deduction = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     gross = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     social_security = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    social_security_rate = models.DecimalField(max_digits=5, decimal_places=4, default=Decimal("0.0420"))
+    audiovisual_fee = models.DecimalField(
+        "Redevance audiovisuelle", max_digits=12, decimal_places=2, null=True, blank=True, default=None,
+    )
+    irpp_ts_rate = models.DecimalField(
+        "Taux IRPP/TS (%)", max_digits=4, decimal_places=2, null=True, blank=True, default=None,
+    )
+    irpp_ts_amount = models.DecimalField(
+        "Montant IRPP/TS", max_digits=12, decimal_places=2, null=True, blank=True, default=None,
+    )
+    cac_irpp = models.DecimalField("CAC IRPP", max_digits=12, decimal_places=2, null=True, blank=True, default=None)
+    tdl_amount = models.DecimalField("TDL", max_digits=12, decimal_places=2, null=True, blank=True, default=None)
+    payment_method = models.CharField(
+        max_length=20, choices=EmployeeProfile.PaymentMethod.choices, blank=True, default="",
+    )
+    paid_at = models.DateField(null=True, blank=True)
     net = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -219,57 +369,4 @@ class Payslip(models.Model):
         constraints = [models.UniqueConstraint(fields=["employee", "period"], name="one_payslip_per_month")]
 
 
-class JobOffer(models.Model):
-    class Status(models.TextChoices):
-        OPEN = "open", "Open"
-        CLOSED = "closed", "Closed"
 
-    title = models.CharField(max_length=150)
-    service = models.ForeignKey(Service, on_delete=models.SET_NULL, null=True, blank=True, related_name="offers")
-    contract_type = models.CharField(max_length=10, choices=Contract.Type.choices)
-    location = models.CharField(max_length=100, blank=True)
-    description = models.TextField()
-    requirements = models.TextField(blank=True)
-    deadline = models.DateField()
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["-created_at"]
-
-    def __str__(self):
-        return self.title
-
-    @property
-    def is_open(self) -> bool:
-        return self.status == self.Status.OPEN and self.deadline >= timezone.localdate()
-
-
-def cv_path(instance, filename):
-    return f"cvs/{timezone.now():%Y/%m}/application-{instance.offer_id}-{timezone.now():%H%M%S%f}.pdf"
-
-
-class Application(models.Model):
-    class Status(models.TextChoices):
-        RECEIVED = "received", "Received"
-        SHORTLISTED = "shortlisted", "Shortlisted"
-        INTERVIEW = "interview", "Interview"
-        REJECTED = "rejected", "Rejected"
-        HIRED = "hired", "Hired"
-
-    offer = models.ForeignKey(JobOffer, on_delete=models.CASCADE, related_name="applications")
-    first_name = models.CharField(max_length=100)
-    last_name = models.CharField(max_length=100)
-    email = models.EmailField()
-    phone = models.CharField(max_length=30, blank=True)
-    cover_letter = models.TextField(blank=True)
-    cv = models.FileField(upload_to=cv_path)
-    status = models.CharField(max_length=12, choices=Status.choices, default=Status.RECEIVED)
-    interview_at = models.DateTimeField(null=True, blank=True)
-    hr_notes = models.TextField(blank=True)
-    employee = models.ForeignKey(EmployeeProfile, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["-created_at"]
-        constraints = [models.UniqueConstraint(fields=["offer", "email"], name="one_application_per_offer")]

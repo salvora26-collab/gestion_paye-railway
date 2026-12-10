@@ -2,7 +2,7 @@ from django import forms
 from django.contrib import admin
 from django.core.exceptions import ValidationError
 
-from .models import Application, Attendance, Contract, EmployeeProfile, JobOffer, Leave, Payslip, Service
+from .models import Attendance, Contract, EmployeeProfile, Leave, Payslip, Service
 
 
 class SuperAdminOnly:
@@ -50,15 +50,18 @@ class EmployeeProfileAdmin(SuperAdminOnly, admin.ModelAdmin):
             return cleaned_data
 
     form = EmployeeProfileAdminForm
-    list_display = ["user", "leader", "service", "position", "status", "hire_date"]
+    list_display = ["user", "matricule", "cnps_number", "leader", "service", "position", "status", "hire_date"]
     list_filter = ["service", "status"]
-    search_fields = ["user__first_name", "user__last_name", "user__email"]
+    search_fields = ["user__first_name", "user__last_name", "user__email", "matricule", "cnps_number",
+                     "professional_category", "bank_name"]
 
 
 @admin.register(Contract)
 class ContractAdmin(SuperAdminOnly, admin.ModelAdmin):
-    list_display = ["employee", "type", "start_date", "end_date", "monthly_salary", "archived"]
+    list_display = ["employee", "type", "start_date", "end_date", "monthly_salary", "irpp_ts_rate",
+                    "audiovisual_fee", "tdl_amount", "archived"]
     list_filter = ["type", "archived"]
+    readonly_fields = ["irpp_ts_rate", "audiovisual_fee", "tdl_amount"]
 
 
 @admin.register(Leave)
@@ -77,14 +80,3 @@ class AttendanceAdmin(SuperAdminOnly, admin.ModelAdmin):
 class PayslipAdmin(SuperAdminOnly, admin.ModelAdmin):
     list_display = ["employee", "period", "gross", "net", "status"]
     list_filter = ["period", "status"]
-
-
-@admin.register(JobOffer)
-class JobOfferAdmin(SuperAdminOnly, admin.ModelAdmin):
-    list_display = ["title", "service", "contract_type", "deadline", "status"]
-
-
-@admin.register(Application)
-class ApplicationAdmin(SuperAdminOnly, admin.ModelAdmin):
-    list_display = ["last_name", "first_name", "offer", "status", "created_at"]
-    list_filter = ["status", "offer"]

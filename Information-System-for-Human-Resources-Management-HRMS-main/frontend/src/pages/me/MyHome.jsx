@@ -90,6 +90,10 @@ export default function MyHome() {
                     <dt>{t("field.start_date")}</dt><dd>{i.date(me.contract_detail.start_date)}</dd>
                     <dt>{t("field.end_date")}</dt><dd>{me.contract_detail.end_date ? i.date(me.contract_detail.end_date) : t("contracts.open_ended")}</dd>
                     <dt>{t("field.monthly_salary")}</dt><dd>{i.money(me.contract_detail.monthly_salary)}</dd>
+                    <dt>{t("field.transport_allowance")}</dt><dd>{i.money(me.contract_detail.transport_allowance)}</dd>
+                    <dt>{t("field.irpp_ts_rate")}</dt><dd>{i.num(me.contract_detail.irpp_ts_rate)} %</dd>
+                    <dt>{t("field.audiovisual_fee")}</dt><dd>{i.money(me.contract_detail.audiovisual_fee)}</dd>
+                    <dt>{t("field.tdl_amount")}</dt><dd>{i.money(me.contract_detail.tdl_amount)}</dd>
                     <dt>{t("field.hire_date")}</dt><dd>{i.date(me.hire_date)}</dd>
                   </dl>
                 ) : <p className="muted">{t("me.no_contract")}</p>}
@@ -107,6 +111,10 @@ export default function MyHome() {
                 <dt>{t("field.phone")}</dt><dd>{me.phone || "—"}</dd>
                 <dt>{t("field.address")}</dt><dd>{me.address || "—"}</dd>
                 <dt>{t("field.birth_date")}</dt><dd>{i.date(me.birth_date)}</dd>
+                <dt>{t("field.matricule")}</dt><dd>{me.matricule || "—"}</dd>
+                <dt>{t("field.cnps_number")}</dt><dd>{me.cnps_number || "—"}</dd>
+                <dt>{t("field.professional_category")}</dt><dd>{me.professional_category || "—"}</dd>
+                <dt>{t("field.bank_name")}</dt><dd>{me.bank_name || "—"}</dd>
                 <dt>{t("field.skills")}</dt><dd>{me.skills || "—"}</dd>
               </dl>
               <p className="muted small" style={{ marginTop: 12 }}><Clock size={13} style={{ verticalAlign: -2 }} /> {t("me.contact_hint")}</p>

@@ -155,8 +155,8 @@ function useCounts(isHR, pathname) {
   useEffect(() => {
     if (!isHR) return;
     let alive = true;
-    Promise.all([api.get("/leaves/", { status: "pending" }), api.get("/applications/", { status: "received" })])
-      .then(([l, a]) => alive && setCounts({ leaves: l.length, applications: a.length }))
+    api.get("/leaves/", { status: "pending" })
+      .then((l) => alive && setCounts({ leaves: l.length }))
       .catch(() => {});
     return () => { alive = false; };
   }, [isHR, pathname]);
@@ -184,7 +184,6 @@ export function AppShell() {
     ["/hr/attendance", t("nav.attendance"), CalendarCheck],
     ["group", t("nav.g_pay")],
     ["/hr/payroll", t("nav.payroll"), Wallet],
-    ["/hr/recruitment", t("nav.recruitment"), Briefcase, false, counts.applications],
     ...(isCompanyAdmin || isSuperAdmin ? [["/hr/accounts", t("nav.accounts"), Users]] : []),
   ];
   const meNav = [

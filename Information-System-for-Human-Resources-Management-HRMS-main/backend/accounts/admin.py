@@ -141,14 +141,14 @@ class CompanyAdmin(admin.ModelAdmin):
     )
     list_filter = ("is_active", "legal_form", "country", "created_at")
     search_fields = (
-        "legal_name", "acronym", "tax_identification_number", "localisation",
+        "legal_name", "acronym", "tax_identification_number", "rccm", "localisation",
         "director__name", "director__user__first_name", "director__user__last_name", "director__user__email",
     )
     readonly_fields = ("created_at", "updated_at")
     fieldsets = (
         (None, {"fields": ("legal_name", "acronym", "legal_form", "director", "is_active")}),
-        ("Paramètres de paie", {"fields": ("monthly_working_days",)}),
-        ("Informations complémentaires", {"fields": ("activity_sector", "official_description", "nationality", "tax_identification_number", "country", "localisation", "postal_box", "website", "logo")}),
+        ("Paramètres de paie", {"fields": ("monthly_working_days", "cnps_rate")}),
+        ("Informations complémentaires", {"fields": ("activity_sector", "official_description", "nationality", "tax_identification_number", "rccm", "cnps_employer_number", "phone", "email", "country", "city", "localisation", "postal_box", "website", "logo")}),
         ("Dates", {"fields": ("legal_creation_date", "created_at", "updated_at"), "classes": ("collapse",)}),
     )
 

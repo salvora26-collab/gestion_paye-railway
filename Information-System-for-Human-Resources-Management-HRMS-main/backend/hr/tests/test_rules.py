@@ -129,6 +129,103 @@ class LeaveTests(TestCase):
 
 
 class ContractTests(TestCase):
+    def test_tdl_amount_follows_monthly_salary_brackets(self):
+        contract = Contract.objects.create(
+            employee=make_employee(),
+            type="CDI",
+            start_date=date(2026, 1, 1),
+            monthly_salary=Decimal("0"),
+        )
+        brackets = [
+            ("0", "0.00"),
+            ("61999.99", "0.00"),
+            ("62000", "3000.00"),
+            ("75000", "3000.00"),
+            ("75000.01", "6000.00"),
+            ("100000", "6000.00"),
+            ("100000.01", "9000.00"),
+            ("125000", "9000.00"),
+            ("125000.01", "12000.00"),
+            ("150000", "12000.00"),
+            ("150000.01", "15000.00"),
+            ("200000", "15000.00"),
+            ("200000.01", "18000.00"),
+            ("250000", "18000.00"),
+            ("250000.01", "24000.00"),
+            ("300000", "24000.00"),
+            ("300000.01", "27000.00"),
+            ("500000", "27000.00"),
+            ("500000.01", "30000.00"),
+        ]
+        for salary, amount in brackets:
+            with self.subTest(salary=salary):
+                contract.monthly_salary = Decimal(salary)
+                contract.save(update_fields=["monthly_salary"])
+                contract.refresh_from_db()
+                self.assertEqual(contract.tdl_amount, Decimal(amount))
+
+    def test_audiovisual_fee_follows_monthly_salary_brackets(self):
+        contract = Contract.objects.create(
+            employee=make_employee(),
+            type="CDI",
+            start_date=date(2026, 1, 1),
+            monthly_salary=Decimal("0"),
+        )
+        brackets = [
+            ("0", "0.00"),
+            ("62000", "0.00"),
+            ("62000.01", "750.00"),
+            ("100000", "750.00"),
+            ("100000.01", "1950.00"),
+            ("200000", "1950.00"),
+            ("200000.01", "3250.00"),
+            ("300000", "3250.00"),
+            ("300000.01", "4550.00"),
+            ("400000", "4550.00"),
+            ("400000.01", "5850.00"),
+            ("500000", "5850.00"),
+            ("500000.01", "7150.00"),
+            ("600000", "7150.00"),
+            ("600000.01", "8450.00"),
+            ("700000", "8450.00"),
+            ("700000.01", "9750.00"),
+            ("800000", "9750.00"),
+            ("800000.01", "11050.00"),
+            ("900000", "11050.00"),
+            ("900000.01", "12350.00"),
+            ("1000000", "12350.00"),
+            ("1000000.01", "13000.00"),
+        ]
+        for salary, amount in brackets:
+            with self.subTest(salary=salary):
+                contract.monthly_salary = Decimal(salary)
+                contract.save(update_fields=["monthly_salary"])
+                contract.refresh_from_db()
+                self.assertEqual(contract.audiovisual_fee, Decimal(amount))
+
+    def test_irpp_ts_rate_follows_monthly_salary_brackets(self):
+        contract = Contract.objects.create(
+            employee=make_employee(),
+            type="CDI",
+            start_date=date(2026, 1, 1),
+            monthly_salary=Decimal("2000000"),
+        )
+        brackets = [
+            ("0", "10.00"),
+            ("2000000", "10.00"),
+            ("2000001", "15.00"),
+            ("3000000", "15.00"),
+            ("3000001", "25.00"),
+            ("5000000", "25.00"),
+            ("5000001", "35.00"),
+        ]
+        for salary, rate in brackets:
+            with self.subTest(salary=salary):
+                contract.monthly_salary = Decimal(salary)
+                contract.save(update_fields=["monthly_salary"])
+                contract.refresh_from_db()
+                self.assertEqual(contract.irpp_ts_rate, Decimal(rate))
+
     def test_one_active_contract_at_a_time(self):
         emp = make_employee()
         Contract.objects.create(employee=emp, type="CDI", start_date=date(2020, 1, 1), monthly_salary=100000)
@@ -165,8 +262,54 @@ class PayrollTests(TestCase):
         self.assertEqual(p.absence_deduction, Decimal("11250.00"))        # 3 days x 90000 / 24
         self.assertEqual(self.contract.daily_salary, Decimal("3750.00"))
         self.assertEqual(p.gross, Decimal("84750.00"))
-        self.assertEqual(p.social_security, Decimal("7627.50"))           # 9 %
-        self.assertEqual(p.net, Decimal("67122.50"))                       # 84750 - 7627.50 - 10000
+        self.assertEqual(p.social_security_rate, Decimal("0.042"))
+        self.assertEqual(p.social_security, Decimal("3559.50"))           # 4.2 %
+        self.assertEqual(p.audiovisual_fee, Decimal("750.00"))
+        self.assertEqual(p.irpp_ts_rate, Decimal("10.00"))
+        self.assertEqual(p.irpp_ts_amount, Decimal("8475.00"))
+        self.assertEqual(p.cac_irpp, Decimal("847.50"))
+        self.assertEqual(p.tdl_amount, Decimal("6000.00"))
+        self.assertEqual(p.net, Decimal("55118.00"))
+
+    def test_company_cnps_rate_is_used_for_payroll(self):
+        company = self.emp.user.company
+        company.cnps_rate = Decimal("6.50")
+        company.save(update_fields=["cnps_rate"])
+
+        p = rules.compute_payslip(Payslip(employee=self.emp, period=date(2026, 3, 1)))
+
+        self.assertEqual(p.social_security_rate, Decimal("0.065"))
+        self.assertEqual(p.social_security, Decimal("5850.00"))
+        self.assertEqual(p.irpp_ts_amount, Decimal("9000.00"))
+        self.assertEqual(p.cac_irpp, Decimal("900.00"))
+        self.assertEqual(p.net, Decimal("67500.00"))
+
+    def test_contract_transport_allowance_is_added_to_gross(self):
+        self.contract.transport_allowance = Decimal("10000")
+        self.contract.save(update_fields=["transport_allowance"])
+
+        p = rules.compute_payslip(Payslip(employee=self.emp, period=date(2026, 3, 1)))
+
+        self.assertEqual(p.transport_allowance, Decimal("10000.00"))
+        self.assertEqual(p.gross, Decimal("100000.00"))
+        self.assertEqual(p.irpp_ts_amount, Decimal("10000.00"))
+        self.assertEqual(p.net, Decimal("78050.00"))
+
+    def test_validated_payslip_keeps_the_applied_cnps_rate(self):
+        p = rules.validate_payslip(Payslip(employee=self.emp, period=date(2026, 3, 1)))
+        company = self.emp.user.company
+        company.cnps_rate = Decimal("6.50")
+        company.save(update_fields=["cnps_rate"])
+
+        p.refresh_from_db()
+
+        self.assertEqual(p.social_security_rate, Decimal("0.042"))
+        self.assertEqual(p.social_security, Decimal("3780.00"))
+        self.assertEqual(p.audiovisual_fee, Decimal("750.00"))
+        self.assertEqual(p.irpp_ts_rate, Decimal("10.00"))
+        self.assertEqual(p.irpp_ts_amount, Decimal("9000.00"))
+        self.assertEqual(p.cac_irpp, Decimal("900.00"))
+        self.assertEqual(p.tdl_amount, Decimal("6000.00"))
 
     def test_midmonth_contract_keeps_full_monthly_salary_and_generates_payroll(self):
         new = make_employee(hire_date=date(2026, 3, 16))

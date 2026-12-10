@@ -243,7 +243,7 @@ def compute_payslip(p: Payslip) -> Payslip:
 
     base     = salaire mensuel exact du contrat
     absences = (jours d'absence + jours de congé sans solde) x salaire mensuel / jours de référence de l'entreprise
-    brut     = base + prime - absences ;   cotisation sociale = 9 % du brut ;   net = brut - cotisation sociale - avance
+    brut     = base + transport + prime - absences ;   net = brut - CNPS - redevance - IRPP/TS - CAC IRPP - TDL - avance
     """
     first, last = month_bounds(p.period)
     p.period = first
@@ -260,6 +260,7 @@ def compute_payslip(p: Payslip) -> Payslip:
     p.contract_type = contract.type
     p.prorata_days = covered
     p.base_salary = contract.monthly_salary
+    p.transport_allowance = contract.transport_allowance
     p.monthly_working_days = company.monthly_working_days
     p.absence_days = Attendance.objects.filter(employee=p.employee, status=Attendance.Status.ABSENT,
                                                date__gte=covered_from, date__lte=covered_to).count()
@@ -270,9 +271,23 @@ def compute_payslip(p: Payslip) -> Payslip:
     p.unpaid_leave_days = unpaid
     daily = contract.monthly_salary / Decimal(p.monthly_working_days)
     p.absence_deduction = money(daily * (p.absence_days + unpaid))
-    p.gross = money(max(p.base_salary + p.bonus - p.absence_deduction, Decimal(0)))
-    p.social_security = money(p.gross * Decimal(R("SOCIAL_SECURITY_RATE")))
-    p.net = money(p.gross - p.social_security - p.advance)
+    p.gross = money(max(p.base_salary + p.transport_allowance + p.bonus - p.absence_deduction, Decimal(0)))
+    p.social_security_rate = company.cnps_rate / Decimal("100")
+    p.social_security = money(p.gross * p.social_security_rate)
+    p.audiovisual_fee = contract.audiovisual_fee
+    p.irpp_ts_rate = contract.irpp_ts_rate
+    p.irpp_ts_amount = money(p.gross * p.irpp_ts_rate / Decimal("100"))
+    p.cac_irpp = money(p.irpp_ts_amount * Decimal("0.10"))
+    p.tdl_amount = contract.tdl_amount
+    p.net = money(
+        p.gross
+        - p.social_security
+        - p.audiovisual_fee
+        - p.irpp_ts_amount
+        - p.cac_irpp
+        - p.tdl_amount
+        - p.advance
+    )
     return p
 
 
@@ -292,6 +307,7 @@ def generate_payroll(period: date, company_id: int | None = None) -> dict:
             continue
         is_new = p is None
         p = p or Payslip(employee=emp, period=first)
+        p.payment_method = emp.payment_method
         compute_payslip(p).save()
         created += is_new
         updated += not is_new
