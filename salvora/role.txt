@@ -1,0 +1,135 @@
+ROLES ET AFFICHAGE DES PAGES - SALVORA HRMS
+===========================================
+
+Ce fichier explique comment afficher les pages de l'application selon le
+compte connecté. Les droits sont contrôlés par l'interface et par l'API :
+taper directement une URL ne donne pas les droits manquants.
+
+
+1. EXEMPLE : CONNECTER UN EMPLOYE
+---------------------------------
+
+Exemple : Amina est une employée et possède un compte utilisateur.
+
+Pour qu'elle accède à son espace :
+
+1. Sa fiche employé doit exister dans l'application.
+2. Son compte utilisateur doit être lié à cette fiche (user.employee).
+3. Le rôle du compte doit être "employee".
+4. Amina se connecte depuis la page /login avec son identifiant et son mot
+   de passe.
+
+Après connexion, l'application l'envoie vers son accueil : /me.
+Si elle n'a pas de fiche employé liée, elle arrive sur /unassigned et ne peut
+pas ouvrir l'espace personnel. Le seul rôle "employee" ne suffit donc pas :
+la fiche liée est obligatoire.
+
+Pages disponibles pour Amina :
+
+  /me               Accueil et informations personnelles
+  /me/leaves        Ses congés
+  /me/attendance    Son pointage et ses présences
+  /me/payslips      Ses bulletins validés
+  /password         Changer son mot de passe
+
+La navigation la plus simple est de cliquer les liens du menu de l'espace
+personnel. Il est aussi possible d'ouvrir une page directement dans le
+navigateur. L'application utilise HashRouter : ajouter le chemin après "#".
+Par exemple, remplacer <adresse-de-l-application> par l'adresse réellement
+utilisée :
+
+  <adresse-de-l-application>/#/me
+  <adresse-de-l-application>/#/me/leaves
+  <adresse-de-l-application>/#/me/attendance
+  <adresse-de-l-application>/#/me/payslips
+
+Si une page est interdite au compte, l'application redirige vers son accueil
+autorisé ou vers /unassigned.
+
+
+2. PAGES RH ET PAIE
+-------------------
+
+Les rôles suivants peuvent ouvrir les pages RH :
+super_admin, company_admin, hr_manager et payroll_manager.
+
+Pages RH :
+
+  /hr                 Tableau de bord
+  /hr/employees       Liste des employés
+  /hr/employees/<id>  Détail d'un employé (remplacer <id> par son identifiant)
+  /hr/services        Services
+  /hr/contracts       Contrats
+  /hr/leaves          Congés
+  /hr/attendance      Présences
+  /hr/payroll         Paie
+
+Le menu latéral affiche les pages auxquelles le compte peut accéder. Les
+pages peuvent aussi être ouvertes par URL, sous la forme :
+
+  <adresse-de-l-application>/#/hr
+  <adresse-de-l-application>/#/hr/employees
+  <adresse-de-l-application>/#/hr/payroll
+
+Droits d'écriture :
+
+  super_admin, company_admin : lecture et écriture RH et paie
+  hr_manager                 : écriture RH; paie en lecture seule
+  payroll_manager            : RH en lecture seule; écriture paie
+
+Le payroll_manager peut consulter les données RH nécessaires au traitement
+de la paie, mais ne voit pas les actions de modification RH. Le hr_manager
+peut consulter les pages de paie, mais ne peut pas créer, modifier, valider
+ou payer les bulletins.
+
+company_admin est limité à son entreprise. super_admin peut gérer toutes les
+entreprises.
+
+
+3. GESTION DES COMPTES
+----------------------
+
+Seuls super_admin et company_admin peuvent ouvrir la gestion des comptes :
+
+  /hr/accounts
+
+company_admin ne gère que les comptes de son entreprise. L'ancienne adresse
+/portail-personnel redirige vers /hr/accounts.
+
+
+4. ESPACE PERSONNEL D'UN ADMINISTRATEUR OU D'UN RESPONSABLE
+----------------------------------------------------------
+
+Un compte super_admin, company_admin, hr_manager ou payroll_manager arrive
+normalement sur /hr après connexion.
+
+Si cette personne possède également une fiche employé liée à son compte,
+elle peut ouvrir en plus son espace /me. Le lien vers son espace personnel
+est alors disponible dans l'interface. Sans fiche liée, elle garde son accès
+RH, mais ne peut pas ouvrir /me.
+
+
+5. ROLE manager ET COMPTES NON RATTACHES
+----------------------------------------
+
+Le rôle "manager" n'a pas de parcours applicatif dans cette version. Un compte
+manager, ou un compte sans rôle/page accessible, est envoyé vers /unassigned.
+Cette page explique que le compte n'est pas rattaché à un espace disponible.
+
+Pour résoudre ce cas, un administrateur doit attribuer un rôle pris en charge
+et, si l'utilisateur est un employé, lier son compte à sa fiche employé.
+
+
+6. ACCUEIL SELON LE ROLE
+------------------------
+
+  super_admin       -> /hr
+  company_admin     -> /hr
+  hr_manager        -> /hr
+  payroll_manager   -> /hr
+  employee          -> /me (fiche employé liée obligatoire)
+  manager           -> /unassigned
+  compte sans accès -> /unassigned
+
+Un changement de mot de passe obligatoire peut envoyer temporairement
+l'utilisateur vers /password avant l'accès à son espace.
