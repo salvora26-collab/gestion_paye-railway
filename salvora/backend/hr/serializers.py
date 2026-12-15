@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from . import rules
+from accounts.media import company_logo_url
 from accounts.models import CompanyLeader
 
 from .models import (Attendance, Contract, ContractAdjustment, EmployeeProfile, Leave, Payslip,
@@ -295,11 +296,7 @@ class PayslipSerializer(serializers.ModelSerializer):
 
     def get_company_logo(self, obj):
         company = obj.employee.user.company
-        if not company or not company.logo:
-            return None
-        logo_url = company.logo.url
-        request = self.context.get("request")
-        return request.build_absolute_uri(logo_url) if request else logo_url
+        return company_logo_url(company)
 
     def get_currency(self, obj):
         return settings.HR_RULES["CURRENCY"]

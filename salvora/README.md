@@ -159,7 +159,7 @@ Configuration comes from environment variables, never from the code:
 | `DJANGO_ALLOWED_HOSTS` | comma-separated host names, e.g. `hr.example.com` |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | e.g. `https://hr.example.com` |
 | `DATABASE_URL` | e.g. `postgres://user:password@host:5432/hrms` (default: SQLite file) |
-| `DJANGO_MEDIA_ROOT` | where uploaded CVs are stored (a persistent volume) |
+| `DJANGO_MEDIA_ROOT` | where uploaded media is stored (a persistent volume) |
 | `DJANGO_SECURE_SSL_REDIRECT` | `0` only if HTTPS is handled entirely by a proxy that already redirects |
 
 With Docker:
@@ -171,6 +171,23 @@ docker run -p 8000:8000 -e DJANGO_SECRET_KEY=... -e DJANGO_ALLOWED_HOSTS=hr.exam
 ```
 
 The image builds the React app, collects the static files, applies the migrations at start-up and runs gunicorn. Without `DJANGO_SECRET_KEY` the project starts in development mode (DEBUG on) and refuses to start with DEBUG off.
+
+### Separate Docker images on Railway
+
+The backend and frontend have independent Dockerfiles. From the `salvora/` directory, build them with:
+
+```bash
+docker build -t salvora-backend -f backend/Dockerfile backend
+docker build -t salvora-frontend -f frontend/Dockerfile frontend
+```
+
+In Railway, create two services from this repository and set their **Root Directory** to `salvora/backend` and `salvora/frontend` respectively. The frontend image serves the Vite build with Nginx and proxies `/api/`, `/admin/` and `/static/` to Django, so browser sessions and CSRF continue to use one origin.
+
+Set `BACKEND_URL` on the frontend service to the backend's private URL, for example `http://backend.railway.internal:8000`. On the backend, configure `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, `DATABASE_URL` (Railway PostgreSQL), `DJANGO_ALLOWED_HOSTS` (both service hostnames), and `DJANGO_CSRF_TRUSTED_ORIGINS` (the frontend's full public `https://` origin). Railway supplies `PORT` to both images.
+
+For persistent logos, attach a Railway volume to the backend at `/data`; the image stores uploads in `/data/media` by default (or set `DJANGO_MEDIA_ROOT` to another path inside that volume). The container prepares the mounted directory and then drops privileges before starting Django. Logos are returned through `/api/companies/<id>/logo/`, which requires authentication and restricts access to users from that company (or a platform administrator); raw `/media/` URLs are not exposed. The frontend proxy sends `/api/` requests to Django, so the logo endpoint also works across the separate services.
+
+**CV/recruitment note:** this repository currently has no live job-offer or application model/API; those models were removed by migration `0012`. The current media change protects and persists company logos only. It does not restore CV uploads or recruitment workflows.
 
 ## Rebuild the online demo
 

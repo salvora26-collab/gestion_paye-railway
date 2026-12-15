@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from rest_framework import serializers
 
+from .media import company_logo_url
 from .models import Company, CompanyLeader, User
 
 User = get_user_model()
@@ -46,6 +47,7 @@ class CompanyLeaderSerializer(serializers.ModelSerializer):
 
 class CompanySerializer(serializers.ModelSerializer):
     leaders = CompanyLeaderSerializer(many=True, read_only=True)
+    logo = serializers.ImageField(write_only=True, required=False, allow_null=True)
     logo_url = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
@@ -59,12 +61,7 @@ class CompanySerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at", "leaders", "logo_url"]
 
     def get_logo_url(self, obj):
-        if obj.logo:
-            request = self.context.get("request")
-            if request is not None:
-                return request.build_absolute_uri(obj.logo.url)
-            return obj.logo.url
-        return None
+        return company_logo_url(obj)
 
     def validate_tax_identification_number(self, value):
         if value:

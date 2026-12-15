@@ -1,10 +1,12 @@
 import logging
+import mimetypes
 import secrets
 
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.http import FileResponse, Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
@@ -17,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from .media import company_logo_url
 from .models import Company, CompanyLeader, User
 from .permissions import CanManageCompany, CanManageCompanyUsers
 from .serializers import CompanyLeaderSerializer, CompanySerializer, UserCreateSerializer, UserSerializer
@@ -35,7 +38,7 @@ def user_payload(user):
         "role_code": user.role,
         "company_id": user.company_id,
         "company": user.company.legal_name if user.company else None,
-        "company_logo": user.company.logo.url if user.company and user.company.logo else None,
+        "company_logo": company_logo_url(user.company),
         "is_company_leader": user.is_company_leader,
         "company_leader_profile_id": user.company_leader_profile_id,
         "company_leader_id": user.company_leader_id,
@@ -219,6 +222,11 @@ class CompanyLogoView(APIView):
     permission_classes = [IsAuthenticated, CanManageCompany]
     parser_classes = [MultiPartParser, FormParser]
 
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD"):
+            return [IsAuthenticated()]
+        return super().get_permissions()
+
     def _check(self, request, company):
         user = request.user
         if not (user.is_super_admin or user.is_superuser) and (
@@ -226,16 +234,40 @@ class CompanyLogoView(APIView):
         ):
             self.permission_denied(request)
 
+    def get(self, request, pk):
+        company = get_object_or_404(Company, pk=pk)
+        user = request.user
+        if not (user.is_super_admin or user.is_superuser) and user.company_id != company.pk:
+            raise Http404
+        if not company.logo:
+            raise Http404
+        try:
+            logo = company.logo.open("rb")
+        except FileNotFoundError as exc:
+            raise Http404("Logo introuvable.") from exc
+
+        content_type = mimetypes.guess_type(company.logo.name)[0] or "application/octet-stream"
+        response = FileResponse(logo, content_type=content_type)
+        response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
     def post(self, request, pk):
         company = get_object_or_404(Company, pk=pk)
         self._check(request, company)
         file = request.FILES.get("logo")
         if not file:
             return Response({"logo": "Aucun fichier fourni."}, status=status.HTTP_400_BAD_REQUEST)
-        company.logo = file
-        company.save()
+        serializer = CompanySerializer(
+            company,
+            data={"logo": file},
+            partial=True,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
         logger.info("Company logo updated: %s (by %s)", company.legal_name, request.user.email)
-        return Response(CompanySerializer(company, context={"request": request}).data)
+        return Response(serializer.data)
 
 
 class CompanyLeaderListCreateView(APIView):

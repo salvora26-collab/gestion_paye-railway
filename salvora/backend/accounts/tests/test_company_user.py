@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -112,14 +113,92 @@ class CompanyRoleTests(TestCase):
         self.assertEqual(user.email, "updated.case@example.cm")
         self.assertEqual(user.username, user.email)
 
-    def test_login_payload_uses_company_logo_from_root_media_url(self):
+    def test_login_payload_uses_company_logo_endpoint(self):
         client = AuthClient()
         with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
             self.comp_a.logo.save("brand.svg", ContentFile(b"<svg></svg>"), save=True)
             payload = client.login("emp@a.cm")
-            self.assertEqual(payload["company_logo"], self.comp_a.logo.url)
-            self.assertTrue(payload["company_logo"].startswith("/media/company_logos/"))
+            self.assertEqual(payload["company_logo"], f"/api/companies/{self.comp_a.pk}/logo/")
             self.assertEqual(client.get("/api/auth/me/").json()["company_logo"], payload["company_logo"])
+
+    def test_company_logo_is_private_and_scoped_to_company(self):
+        url = f"/api/companies/{self.comp_a.pk}/logo/"
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            self.comp_a.logo.save("brand.png", ContentFile(b"company logo"), save=True)
+
+            client = APIClient()
+            self.assertEqual(client.get(url).status_code, 403)
+
+            client.force_authenticate(self.emp_a)
+            response = client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], "image/png")
+            self.assertEqual(response["Cache-Control"], "private, no-store")
+            self.assertEqual(b"".join(response.streaming_content), b"company logo")
+
+            client.force_authenticate(self.admin_b)
+            self.assertEqual(client.get(url).status_code, 404)
+
+            client.force_authenticate(self.super_admin)
+            self.assertEqual(client.get(url).status_code, 200)
+
+    def test_company_serializer_returns_private_logo_endpoint_without_storage_path(self):
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            self.comp_a.logo.save("brand.svg", ContentFile(b"<svg></svg>"), save=True)
+            client = AuthClient()
+            client.login("admin@a.cm")
+
+            response = client.get("/api/companies/me/")
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["logo_url"], f"/api/companies/{self.comp_a.pk}/logo/")
+            self.assertNotIn("logo", response.json())
+
+    def test_company_logo_upload_rejects_non_image_files(self):
+        client = APIClient()
+        client.force_authenticate(self.admin_a)
+
+        response = client.post(
+            f"/api/companies/{self.comp_a.pk}/logo/",
+            {"logo": SimpleUploadedFile("not-an-image.png", b"not an image", content_type="image/png")},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_replacing_or_clearing_company_logo_deletes_old_file(self):
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            company = Company.objects.get(pk=self.comp_a.pk)
+            company.logo.save("brand.svg", ContentFile(b"<svg>old</svg>"), save=True)
+            old_name = company.logo.name
+            storage = company.logo.storage
+            self.assertTrue(storage.exists(old_name))
+
+            with self.captureOnCommitCallbacks(execute=True):
+                company.logo.save("brand-new.svg", ContentFile(b"<svg>new</svg>"), save=True)
+
+            replacement_name = company.logo.name
+            self.assertNotEqual(replacement_name, old_name)
+            self.assertFalse(storage.exists(old_name))
+            self.assertTrue(storage.exists(replacement_name))
+
+            with self.captureOnCommitCallbacks(execute=True):
+                company.logo = None
+                company.save(update_fields=["logo"])
+
+            self.assertFalse(storage.exists(replacement_name))
+
+    def test_deleting_company_deletes_its_logo_file(self):
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            company = make_company("Entreprise à supprimer", "DEL")
+            company.logo.save("brand.svg", ContentFile(b"<svg></svg>"), save=True)
+            logo_name = company.logo.name
+            storage = company.logo.storage
+
+            with self.captureOnCommitCallbacks(execute=True):
+                company.delete()
+
+            self.assertFalse(storage.exists(logo_name))
 
     # --- entreprises ------------------------------------------------------------
 

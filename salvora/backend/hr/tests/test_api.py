@@ -278,7 +278,7 @@ class ApiTests(TestCase):
         self.assertEqual(p["company_postal_box"], company.postal_box)
         self.assertEqual(p["company_cnps_number"], company.cnps_employer_number)
         self.assertEqual(p["company_rccm"], company.rccm)
-        self.assertEqual(p["company_logo"], "http://testserver" + company.logo.url)
+        self.assertEqual(p["company_logo"], f"/api/companies/{company.pk}/logo/")
         self.assertEqual(float(p["social_security_rate"]), 0.042)
         self.assertEqual(float(p["transport_allowance"]), 0)
         self.assertIn("audiovisual_fee", p)

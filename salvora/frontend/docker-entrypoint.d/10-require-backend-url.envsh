@@ -1,0 +1,26 @@
+set -eu
+
+: "${BACKEND_URL:?Set BACKEND_URL to the backend service URL, for example http://backend.railway.internal:8000}"
+
+case "$BACKEND_URL" in
+    http://*|https://*) ;;
+    *)
+        echo "BACKEND_URL must start with http:// or https://" >&2
+        exit 1
+        ;;
+esac
+
+if [ -z "${NGINX_RESOLVER:-}" ]; then
+    NGINX_RESOLVER=$(awk '
+        $1 == "nameserver" {
+            address = $2
+            if (address ~ /:/ && address !~ /^\[/) address = "[" address "]"
+            printf "%s%s", count++ ? " " : "", address
+        }
+        END { if (!count) exit 1 }
+    ' /etc/resolv.conf) || {
+        echo "Could not determine a DNS resolver from /etc/resolv.conf" >&2
+        exit 1
+    }
+    export NGINX_RESOLVER
+fi
