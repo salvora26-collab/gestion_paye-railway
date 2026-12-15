@@ -7,6 +7,13 @@ from django.core.exceptions import ValidationError
 from .models import Company, CompanyLeader, User
 
 
+admin.site.site_header = "Salvora administration"
+admin.site.site_title = "Salvora administration"
+admin.site.index_title = "Salvora administration"
+
+
+
+
 def _validate_account_company(form):
     role = form.cleaned_data.get("role")
     company = form.cleaned_data.get("company")
