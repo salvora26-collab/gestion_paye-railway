@@ -18,6 +18,10 @@ def fill_or_clean_companies(apps, schema_editor):
 
 class Migration(migrations.Migration):
 
+    # Data update and ALTER TABLE on the same table cannot share one Postgres
+    # transaction (pending deferred FK trigger events).
+    atomic = False
+
     dependencies = [
         ("accounts", "0023_alter_company_director"),
     ]
