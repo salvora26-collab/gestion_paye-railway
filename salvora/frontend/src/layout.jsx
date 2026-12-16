@@ -235,7 +235,7 @@ export function AppShell() {
         <header className="topbar">
           <button className="btn ghost icon menu-btn" onClick={() => setOpen(true)} aria-label={t("nav.menu")}><Menu size={20} /></button>
           <div className="title">{current ? current[1] : ""}</div>
-          <Link to="/" className="btn ghost sm hide-sm" title={t("nav.careers")}><Briefcase size={16} /><span className="hide-sm">{t("nav.careers")}</span></Link>
+        
           <LangTheme />
           <Link to={isHR && user.employee ? "/me" : "/password"} className="btn ghost icon" title={t("nav.my_account")} aria-label={t("nav.my_account")}><UserRound size={18} /></Link>
         </header>
