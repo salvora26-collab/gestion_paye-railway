@@ -23,5 +23,5 @@ export default defineConfig(({ mode }) => ({
   publicDir: mode === "demo" ? "public-demo" : "public",
   define: { __DEMO__: JSON.stringify(mode === "demo"), __BUNDLE_VERSION__: JSON.stringify(bundleVersion) },
   build: { outDir: mode === "demo" ? "dist-demo" : "dist", chunkSizeWarningLimit: 900 },
-  server: { proxy: { "/api": "http://127.0.0.1:8000", "/admin": "http://127.0.0.1:8000", "/static": "http://127.0.0.1:8000" } },
+  server: { proxy: { "/api": "http://127.0.0.1:8000", "/admin": "http://127.0.0.1:8000", "/static": "http://127.0.0.1:8000", "/media": "http://127.0.0.1:8000" } },
 }));

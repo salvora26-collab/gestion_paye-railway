@@ -70,7 +70,7 @@ export function I18nProvider({ children }) {
       num: (x) => (x === null || x === undefined || x === "" ? "—" : numFmt.format(Number(x))),
       /** amount without the currency, for tables whose header gives it */
       amount: (x) => (x === null || x === undefined || x === "" ? "—" : moneyFmt.format(Number(x))),
-      money: (x, currency = "DZD") => (x === null || x === undefined || x === "" ? "—" : `${moneyFmt.format(Number(x))} ${currency}`),
+      money: (x, currency = "XAF") => (x === null || x === undefined || x === "" ? "—" : `${moneyFmt.format(Number(x))} ${currency === "XAF" ? "FCFA" : currency}`),
       time: (s) => (s ? String(s).slice(0, 5) : "—"),
       /** field -> message for a form; a business-rule error on a field is translated */
       fieldErrors: (err) => {

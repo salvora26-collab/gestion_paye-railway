@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.conf import settings
+from django.apps import apps
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
@@ -28,35 +29,67 @@ class Service(models.Model):
         return self.name
 
 
-class Employee(models.Model):
+class EmployeeProfile(models.Model):
+    class Role(models.TextChoices):
+        EMPLOYEE = "", "Collaborateur"
+        SUPER_ADMIN = "super_admin", "Administrateur de la plateforme"
+        COMPANY_ADMIN = "company_admin", "Administrateur de compte entreprise"
+        HR_MANAGER = "hr_manager", "Responsable Capital Humain"
+        PAYROLL_MANAGER = "payroll_manager", "Responsable Paie et Conformité"
+
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         INACTIVE = "inactive", "Inactive"   # left the company; kept for history
 
-    first_name = models.CharField(max_length=100)
-    last_name = models.CharField(max_length=100)
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="employee_profile")
+    leader = models.ForeignKey("accounts.CompanyLeader", on_delete=models.PROTECT, related_name="employees")
+    role = models.CharField(max_length=20, choices=Role.choices, blank=True, default=Role.EMPLOYEE)
     birth_date = models.DateField(null=True, blank=True)
-    email = models.EmailField(unique=True)
     phone = models.CharField(max_length=30, blank=True)
     address = models.TextField(blank=True)
     service = models.ForeignKey(Service, on_delete=models.PROTECT, related_name="employees")  # rule: every employee has a service
     position = models.CharField(max_length=120, blank=True)
     hire_date = models.DateField(default=date.today)
-    company = models.ForeignKey("accounts.Company", null=True, blank=True, on_delete=models.PROTECT,
-                                related_name="employees")
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
     skills = models.CharField(max_length=300, blank=True, help_text="comma-separated")
     created_at = models.DateTimeField(auto_now_add=True)
 
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or "role" in update_fields:
+            User = apps.get_model(settings.AUTH_USER_MODEL)
+            User.objects.filter(pk=self.user_id).exclude(role=self.role).update(role=self.role)
+
     class Meta:
-        ordering = ["last_name", "first_name"]
+        ordering = ["user__last_name", "user__first_name"]
 
     def __str__(self):
-        return f"{self.first_name} {self.last_name}"
+        return self.full_name
 
     @property
     def full_name(self):
-        return f"{self.first_name} {self.last_name}"
+        return f"{self.user.first_name} {self.user.last_name}"
+
+    @property
+    def first_name(self):
+        return self.user.first_name
+
+    @property
+    def last_name(self):
+        return self.user.last_name
+
+    @property
+    def email(self):
+        return self.user.email
+
+    @property
+    def company(self):
+        return self.user.company
+
+    @property
+    def company_id(self):
+        return self.user.company_id
 
 
 class Contract(models.Model):
@@ -66,7 +99,7 @@ class Contract(models.Model):
         INTERNSHIP = "STAGE", "Stage"
         TEMPORARY = "INTERIM", "Intérim"
 
-    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="contracts")
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name="contracts")
     type = models.CharField(max_length=10, choices=Type.choices)
     start_date = models.DateField()
     end_date = models.DateField(null=True, blank=True)      # empty for a CDI
@@ -83,7 +116,7 @@ class Contract(models.Model):
 
     @property
     def daily_salary(self) -> Decimal:
-        days = Decimal(settings.HR_RULES["DAYS_FOR_DAILY_RATE"])
+        days = Decimal(self.employee.company.monthly_working_days)
         return (self.monthly_salary / days).quantize(Decimal("0.01"))
 
     def state(self, on: date | None = None) -> str:
@@ -111,7 +144,7 @@ class Leave(models.Model):
         REJECTED = "rejected", "Rejected"
         CANCELLED = "cancelled", "Cancelled"
 
-    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="leaves")
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name="leaves")
     type = models.CharField(max_length=10, choices=Type.choices)
     start_date = models.DateField()
     end_date = models.DateField()
@@ -136,7 +169,7 @@ class Attendance(models.Model):
         PRESENT = "present", "Present"
         ABSENT = "absent", "Absent"
 
-    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="attendance")
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name="attendance")
     date = models.DateField()
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PRESENT)
     check_in = models.TimeField(null=True, blank=True)
@@ -160,14 +193,15 @@ class Payslip(models.Model):
         DRAFT = "draft", "Draft"
         VALIDATED = "validated", "Validated"
 
-    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="payslips")
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name="payslips")
     period = models.DateField(help_text="first day of the month")
     contract_type = models.CharField(max_length=10, blank=True)
     base_salary = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     prorata_days = models.PositiveIntegerField(default=0)
+    monthly_working_days = models.PositiveSmallIntegerField("Jours de référence par mois")
     bonus = models.DecimalField(max_digits=12, decimal_places=2, default=0, validators=[MinValueValidator(Decimal("0"))])
     advance = models.DecimalField(max_digits=12, decimal_places=2, default=0, validators=[MinValueValidator(Decimal("0"))],
-                                  help_text="salary advance (MASSROUF) deducted this month")
+                                  help_text="salary advance deducted this month")
     absence_days = models.PositiveIntegerField(default=0)
     unpaid_leave_days = models.PositiveIntegerField(default=0)
     absence_deduction = models.DecimalField(max_digits=12, decimal_places=2, default=0)
@@ -179,7 +213,9 @@ class Payslip(models.Model):
     validated_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        ordering = ["-period", "employee__last_name"]
+        verbose_name = "bulletin_paie"
+        verbose_name_plural = "bulletin_paie"
+        ordering = ["-period", "employee__user__last_name"]
         constraints = [models.UniqueConstraint(fields=["employee", "period"], name="one_payslip_per_month")]
 
 
@@ -231,7 +267,7 @@ class Application(models.Model):
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.RECEIVED)
     interview_at = models.DateTimeField(null=True, blank=True)
     hr_notes = models.TextField(blank=True)
-    employee = models.ForeignKey(Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    employee = models.ForeignKey(EmployeeProfile, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

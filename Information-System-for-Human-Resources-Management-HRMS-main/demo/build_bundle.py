@@ -28,7 +28,7 @@ DROP_DIRS = {
     "django/db/backends/postgresql", "rest_framework/static",
 }
 KEEP_LANGS = {"en", "fr"}
-KEEP_ZONES = {"Africa/Algiers", "UTC", "Etc/UTC"}
+KEEP_ZONES = {"Africa/Douala", "UTC", "Etc/UTC"}
 
 
 def keep(path: str) -> bool:

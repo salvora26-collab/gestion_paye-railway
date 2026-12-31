@@ -32,11 +32,11 @@ export function ClockCard({ onChange }) {
       setBusy(false);
     }
   };
-  // the company clock: times are recorded in Algiers time (Africa/Algiers), whatever the visitor's time zone
-  const timeFmt = new Intl.DateTimeFormat(i.locale, { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Africa/Algiers" });
+  // the company clock: times are recorded in Douala time, whatever the visitor's time zone
+  const timeFmt = new Intl.DateTimeFormat(i.locale, { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Africa/Douala" });
   return (
     <div className="card clock-card">
-      <div className="muted small" style={{ textTransform: "capitalize" }}>{new Intl.DateTimeFormat(i.locale, { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Algiers" }).format(now)}</div>
+      <div className="muted small" style={{ textTransform: "capitalize" }}>{new Intl.DateTimeFormat(i.locale, { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Douala" }).format(now)}</div>
       <div className="clock-time">{timeFmt.format(now)}</div>
       <div className="muted small" style={{ marginTop: -8 }}>{t("clock.tz")}</div>
       <Async q={q}>

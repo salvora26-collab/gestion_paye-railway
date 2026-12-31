@@ -12,12 +12,22 @@ import { onDemoProgress, resetDemo } from "./demo/bridge.js";
 import { useI18n } from "./i18n.jsx";
 import { Avatar, useConfirm, useToast } from "./ui.jsx";
 
-export function Brand({ to = "/" }) {
+export function Brand({ to = "/", logo, companyName }) {
   const { t } = useI18n();
+  const hasLogo = Boolean(logo);
   return (
-    <Link to={to} className="brand" style={{ textDecoration: "none" }}>
-      <span className="logo"><Users size={19} /></span>
-      <span>SALVORA<small>{t("brand.tagline")}</small></span>
+    <Link to={to} className="brand" style={{ textDecoration: "none", display: "flex", alignItems: "center", gap: 8 }}>
+      {hasLogo ? (
+        <div className="brand-company">
+          <img src={logo} alt="Logo entreprise" className="brand-logo" />
+          {companyName && <span className="brand-company-name">{companyName}</span>}
+        </div>
+      ) : (
+        <>
+          <span className="logo"><Users size={19} /></span>
+          <span>SALVORA<small>{t("brand.tagline")}</small></span>
+        </>
+      )}
     </Link>
   );
 }
@@ -192,7 +202,7 @@ export function AppShell() {
   return (
     <div className={"shell" + (open ? " open" : "")}>
       <aside className="sidebar">
-        <Brand to={isHR ? "/hr" : "/me"} />
+        <Brand to={isHR ? "/hr" : "/me"} logo={user.company_logo} companyName={user.company} />
         <nav className="nav">
           {items.map((it, k) => it[0] === "group" ? <div key={k} className="group">{it[1]}</div> : (
             <NavLink key={it[0]} to={it[0]} end={!!it[3]}>

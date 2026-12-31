@@ -72,7 +72,7 @@ export default function Attendance() {
               {!d.working_day && <div className="card-body"><Notice>{t("att.weekend_text")}</Notice></div>}
               {rows.length ? (
                 <div className="table-wrap">
-                  <table className="table">
+                  <table className="table attendance-table">
                     <thead><tr>
                       <th>{t("field.employee")}</th><th>{t("field.state")}</th><th>{t("att.check_in")}</th><th>{t("att.check_out")}</th>
                       <th className="right hide-sm">{t("att.hours")}</th><th />

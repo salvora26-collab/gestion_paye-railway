@@ -6,7 +6,7 @@ import { Modal } from "../ui.jsx";
 export function PayslipDoc({ p }) {
   const i = useI18n();
   const { t } = i;
-  const cur = p.currency || "DZD";
+  const cur = p.currency || "XAF";
   const m = (x) => i.money(x, cur);
   const rate = Math.round((p.social_security_rate || 0.09) * 1000) / 10;
   return (
@@ -27,12 +27,12 @@ export function PayslipDoc({ p }) {
         <div><span>{t("field.position")}</span><b>{p.position || "—"}</b></div>
         <div><span>{t("field.hire_date")}</span><b>{i.date(p.hire_date)}</b></div>
         <div><span>{t("field.contract")}</span><b>{p.contract_type ? t("contract." + p.contract_type) : "—"}</b></div>
-        <div><span>{t("slip.days_paid")}</span><b>{p.prorata_days}</b></div>
+        <div><span>{t("slip.days_paid")}</span><b>{p.monthly_working_days}</b></div>
       </div>
       <table>
         <thead><tr><th>{t("slip.line")}</th><th className="n">{t("slip.base")}</th><th className="n">{t("slip.gain")}</th><th className="n">{t("slip.deduction")}</th></tr></thead>
         <tbody>
-          <tr><td>{t("slip.base_salary")}</td><td className="n">{t("common.days_n", { n: p.prorata_days })}</td><td className="n">{m(p.base_salary)}</td><td /></tr>
+          <tr><td>{t("slip.base_salary")}</td><td className="n">{t("common.days_n", { n: p.monthly_working_days })}</td><td className="n">{m(p.base_salary)}</td><td /></tr>
           {Number(p.bonus) > 0 && <tr><td>{t("slip.bonus")}</td><td /><td className="n">{m(p.bonus)}</td><td /></tr>}
           {p.absence_days + p.unpaid_leave_days > 0 && (
             <tr>

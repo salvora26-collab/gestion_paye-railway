@@ -79,10 +79,10 @@ export default function EmployeeDetail() {
                   <div className="row">
                     <button className="btn" onClick={() => setModal("edit")}><Pencil size={15} />{t("common.edit")}</button>
                     <button className="btn" onClick={async () => {
-                      if (!(await confirm(e.has_account ? t("employees.reset_confirm", { name }) : t("employees.account_confirm", { name }), { danger: false, label: t("common.confirm") }))) return;
+                      if (!(await confirm(t("employees.reset_confirm", { name }), { danger: false, label: t("common.confirm") }))) return;
                       const r = await act(() => api.post(`/employees/${e.id}/reset-password/`, {}));
                       if (r) setModal({ password: r.temporary_password });
-                    }}><KeyRound size={15} />{e.has_account ? t("employees.reset_password") : t("employees.create_login")}</button>
+                    }}><KeyRound size={15} />{t("employees.reset_password")}</button>
                     {inactive ? (
                       <button className="btn success" onClick={() => act(() => api.post(`/employees/${e.id}/reactivate/`, {}), t("employees.reactivated"))}><Power size={15} />{t("employees.reactivate")}</button>
                     ) : (
@@ -110,7 +110,7 @@ export default function EmployeeDetail() {
                       <dt>{t("field.hire_date")}</dt><dd>{i.date(e.hire_date)}</dd>
                       <dt>{t("field.birth_date")}</dt><dd>{i.date(e.birth_date)}</dd>
                       <dt>{t("field.address")}</dt><dd>{e.address || "—"}</dd>
-                      <dt>{t("employees.account")}</dt><dd>{e.has_account ? <span className="badge green">{t("employees.has_account")}</span> : <span className="badge">{t("employees.no_account")}</span>}</dd>
+                      <dt>{t("employees.account")}</dt><dd><span className="badge green">{t("employees.has_account")}</span></dd>
                       <dt>{t("field.skills")}</dt>
                       <dd>{e.skills ? <div className="chips">{e.skills.split(",").map((s) => s.trim()).filter(Boolean).map((s) => <span key={s} className="chip">{s}</span>)}</div> : "—"}</dd>
                     </dl>
@@ -154,7 +154,7 @@ export default function EmployeeDetail() {
                 <div className="card-head"><h3>{t("nav.me_payslips_hr")}</h3></div>
                 {e.payslips.length ? (
                   <div className="table-wrap">
-                    <table className="table">
+                    <table className="table payslips-table">
                       <thead><tr><th>{t("payroll.period")}</th><th className="right">{t("slip.gross")}</th><th className="right">{t("slip.net")}</th><th>{t("field.status")}</th></tr></thead>
                       <tbody>
                         {e.payslips.map((p) => (

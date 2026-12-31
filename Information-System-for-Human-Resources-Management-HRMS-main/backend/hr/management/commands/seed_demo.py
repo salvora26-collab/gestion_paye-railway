@@ -3,7 +3,7 @@
     python manage.py seed_demo            # adds the data (run it on an empty database)
     python manage.py seed_demo --reset    # deletes all HR data and users first
 
-Logins:  hr@demo.dz / demo1234 (HR)      employe@demo.dz / demo1234 (employee)
+Logins:  hr@demo.cm / demo1234 (HR)      employe@demo.cm / demo1234 (employee)
 All names, emails and phone numbers are invented.
 """
 
@@ -13,13 +13,13 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from accounts.models import Company
+from accounts.models import Company, CompanyLeader
 from hr import rules
-from hr.models import Application, Attendance, Contract, Employee, JobOffer, Leave, Payslip, Service
+from hr.models import Application, Attendance, Contract, EmployeeProfile, JobOffer, Leave, Payslip, Service
 
 User = get_user_model()
 PASSWORD = "demo1234"
@@ -33,7 +33,7 @@ SERVICES = [
     ("Production", "Fabrication et contrôle qualité"),
     ("Logistique", "Achats, stocks et transport"),
 ]
-# (first name, last name, service index, position, monthly salary in DZD)
+# (first name, last name, service index, position, monthly salary in XAF)
 PEOPLE = [
     ("Karim", "Mansouri", 0, "Directeur général", 320000),
     ("Leila", "Hamidi", 1, "Responsable RH", 190000),
@@ -64,8 +64,8 @@ PEOPLE = [
     ("Youcef", "Benamar", 6, "Magasinier", 47000),
     ("Malika", "Ziani", 6, "Agent de transit", 61000),
 ]
-DISTRICTS = ["Bab Ezzouar", "Hydra", "Kouba", "El Biar", "Bir Mourad Raïs", "Chéraga", "Dely Ibrahim", "Ben Aknoun",
-             "Birkhadem", "Rouiba", "Draria", "Hussein Dey", "Bordj El Kiffan", "Saoula"]
+DISTRICTS = ["Bastos", "Mokolo", "Messa", "Nlongkak", "Biyem-Assi", "Nsam", "Odza", "Mvan",
+             "Mvog-Mbi", "Etoa-Meki", "Obili", "Etoudi", "Emana", "Nkoabang"]
 SKILLS = {0: "Stratégie, Management", 1: "Droit du travail, Paie, Recrutement", 2: "Python, Django, React, SQL",
           3: "Comptabilité, Excel, Fiscalité", 4: "Négociation, CRM, Marketing digital", 5: "Qualité, Maintenance, Sécurité",
           6: "Achats, Gestion de stock, Transport"}
@@ -109,29 +109,79 @@ class Command(BaseCommand):
         if reset:
             for m in (Application, JobOffer, Payslip, Attendance, Leave, Contract):
                 m.objects.all().delete()
+            EmployeeProfile.objects.all().delete()
+            CompanyLeader.objects.exclude(directed_companies__isnull=False).delete()
             User.objects.all().delete()
-            Employee.objects.all().delete()
             Service.objects.all().delete()
-        if Employee.objects.exists():
+        if EmployeeProfile.objects.exists():
             self.stdout.write("The database already has employees: use --reset to start over.")
             return
         rng = random.Random(seed)
         today = timezone.localdate()
         company = Company.objects.order_by("id").first()
+        director_email = "karim.mansouri@entreprise-demo.cm"
         if company is None:
+            director = User.objects.create_user(
+                username=director_email,
+                email=director_email,
+                password=PASSWORD,
+                first_name="Karim",
+                last_name="Mansouri",
+                role=User.Role.COMPANY_ADMIN,
+            )
+            leader = CompanyLeader.objects.create(
+                user=director, name="Karim Mansouri", position="Directeur général"
+            )
             company = Company.objects.create(
                 legal_name="Entreprise Démo",
                 acronym="DEMO",
                 legal_form=Company.LegalForm.OTHER,
-                country="DZ",
+                country="CM",
                 is_active=True,
+                director=leader,
+                monthly_working_days=30,
             )
+            leader.company = company
+            leader.save(update_fields=["company"])
+            director.company = company
+            director.save(update_fields=["company"])
+        else:
+            leader = company.director
+            if leader.company_id not in (None, company.pk):
+                raise CommandError("The company's director is linked to a different company.")
+            director = User.objects.filter(email__iexact=director_email).first()
+            if director is None:
+                director = User.objects.create_user(
+                    username=director_email,
+                    email=director_email,
+                    password=PASSWORD,
+                    first_name="Karim",
+                    last_name="Mansouri",
+                    role=User.Role.COMPANY_ADMIN,
+                    company=company,
+                )
+            elif director.company_id not in (None, company.pk):
+                raise CommandError("The demo director account is linked to a different company.")
+            else:
+                if director.company_leader_profile_id not in (None, leader.pk):
+                    raise CommandError("The demo director account is linked to another director profile.")
+                director.role = User.Role.COMPANY_ADMIN
+                director.company = company
+                director.save(update_fields=["role", "company"])
+            leader.company = company
+            leader.user = director
+            leader.position = "Directeur général"
+            leader.save(update_fields=["company", "user", "position"])
+            if company.acronym == "DEMO" and company.country != "CM":
+                company.country = "CM"
+                company.save(update_fields=["country"])
         services = [
             Service.objects.create(name=n, description=d, company=company)
             for n, d in SERVICES
         ]
 
         employees = []
+        users_by_name = {"Karim": director}
         for i, (first, last, s, position, salary) in enumerate(PEOPLE):
             years = rng.choice([0, 1, 1, 2, 3, 4, 5, 6, 8, 10, 12])
             hire = today - timedelta(days=365 * years + rng.randint(30, 330))
@@ -139,13 +189,31 @@ class Command(BaseCommand):
                 hire = today - timedelta(days=75)            # an intern who started recently
             if first == "Bilal":
                 hire = today - timedelta(days=150)
-            email = f"{first}.{last}".lower().replace(" ", "") .replace("é", "e").replace("ï", "i") + "@entreprise-demo.dz"
-            emp = Employee.objects.create(
-                first_name=first, last_name=last, email=email, service=services[s], position=position, hire_date=hire,
+            email = f"{first}.{last}".lower().replace(" ", "") .replace("é", "e").replace("ï", "i") + "@entreprise-demo.cm"
+            login_email = {"Leila": "hr@demo.cm", "Yasmine": "employe@demo.cm"}.get(first, email)
+            role = {
+                "Karim": User.Role.COMPANY_ADMIN,
+                "Leila": User.Role.HR_MANAGER,
+                "Sofiane": User.Role.PAYROLL_MANAGER,
+            }.get(first, "")
+            user = users_by_name.get(first)
+            if user is None:
+                user = User.objects.create_user(
+                    username=login_email,
+                    email=login_email,
+                    password=PASSWORD,
+                    first_name=first,
+                    last_name=last,
+                    role=role,
+                    company=company,
+                )
+            users_by_name[first] = user
+            emp = EmployeeProfile.objects.create(
+                user=user, leader=leader, service=services[s], role=role, position=position, hire_date=hire,
                 birth_date=date(rng.randint(1968, 2002), rng.randint(1, 12), rng.randint(1, 28)),
-                phone=f"+213 5{rng.randint(50, 69)} {rng.randint(10, 99)} {rng.randint(10, 99)} {rng.randint(10, 99)}",
-                address=f"{rng.randint(1, 120)}, rue {rng.choice(['des Frères Bouadou', 'Didouche Mourad', 'Hassiba Ben Bouali', 'Larbi Ben Mhidi', 'des Martyrs'])}, {rng.choice(DISTRICTS)}, Alger",
-                skills=SKILLS[s], company=company)
+                phone=f"+237 6{rng.randint(50, 99)} {rng.randint(10, 99)} {rng.randint(10, 99)} {rng.randint(10, 99)}",
+                address=f"{rng.randint(1, 120)}, rue {rng.choice(['de Messa', 'de Bastos', 'Kennedy', 'de Mokolo', 'de Biyem-Assi'])}, {rng.choice(DISTRICTS)}, Yaoundé",
+                skills=SKILLS[s])
             employees.append((emp, salary))
 
         # contracts: mostly CDI; a few fixed-term contracts end soon; interns
@@ -166,15 +234,8 @@ class Command(BaseCommand):
         emps = [e for e, _ in employees]
         by_name = {e.first_name: e for e in emps}
 
-        # accounts
-        hr_user = User.objects.create_user(username="hr@demo.dz", email="hr@demo.dz", password=PASSWORD, first_name="Leila",
-                                           last_name="Hamidi", role=User.Role.HR_MANAGER, employee=by_name["Leila"], company=company)
-        User.objects.create_user(username="employe@demo.dz", email="employe@demo.dz", password=PASSWORD, first_name="Yasmine",
-                                 last_name="Kaci", role=User.Role.EMPLOYEE, employee=by_name["Yasmine"], company=company)
-        for name in ("Amine", "Sarah", "Kamel"):
-            e = by_name[name]
-            User.objects.create_user(username=e.email, email=e.email, password=PASSWORD, first_name=e.first_name,
-                                     last_name=e.last_name, role=User.Role.EMPLOYEE, employee=e, company=company)
+        # Accounts are created for every employee; operational access remains role-based.
+        hr_user = users_by_name["Leila"]
 
         # leave: past approved ones, people on leave today, pending requests, one rejected, one unpaid
         def leave(emp, typ, start, end, status, reason=""):
@@ -249,19 +310,19 @@ class Command(BaseCommand):
         # recruitment
         offers = [
             JobOffer.objects.create(title="Développeur·se Python / Django", service=services[2], contract_type="CDI",
-                                    location="Alger (Bab Ezzouar)", deadline=today + timedelta(days=24),
+                                    location="Douala (Bonanjo)", deadline=today + timedelta(days=24),
                                     description="Vous rejoignez l'équipe informatique pour développer nos applications internes (RH, finance, logistique).",
                                     requirements="Python, Django, SQL ; bonus : React, Docker. 2 ans d'expérience."),
-            JobOffer.objects.create(title="Comptable confirmé·e", service=services[3], contract_type="CDI", location="Alger",
+            JobOffer.objects.create(title="Comptable confirmé·e", service=services[3], contract_type="CDI", location="Yaoundé",
                                     deadline=today + timedelta(days=15),
                                     description="Tenue de la comptabilité générale, déclarations fiscales et sociales, clôtures mensuelles.",
                                     requirements="Licence en comptabilité, 3 ans d'expérience, maîtrise d'un ERP."),
             JobOffer.objects.create(title="Stage : analyse de données RH", service=services[1], contract_type="STAGE",
-                                    location="Alger (hybride)", deadline=today + timedelta(days=40),
+                                    location="Yaoundé (hybride)", deadline=today + timedelta(days=40),
                                     description="Stage de 6 mois : tableaux de bord RH, analyse de l'absentéisme et du turnover.",
                                     requirements="Master 1 ou 2 en mathématiques appliquées, statistique ou informatique. Python ou R."),
             JobOffer.objects.create(title="Technicien·ne de maintenance", service=services[5], contract_type="CDD",
-                                    location="Rouiba", deadline=today - timedelta(days=10), status=JobOffer.Status.CLOSED,
+                                    location="Bafoussam", deadline=today - timedelta(days=10), status=JobOffer.Status.CLOSED,
                                     description="Maintenance préventive et corrective des lignes de production.",
                                     requirements="BTS en électromécanique."),
         ]
@@ -270,8 +331,8 @@ class Command(BaseCommand):
                       ("Ryad", "Boudjemaa", 2, "shortlisted"), ("Anis", "Taleb", 3, "hired")]
         for first, last, o, status in candidates:
             a = Application(offer=offers[o], first_name=first, last_name=last, status=status,
-                            email=f"{first}.{last}".lower().replace(" ", "") + "@mail-demo.dz",
-                            phone=f"+213 6{rng.randint(60, 99)} {rng.randint(10, 99)} {rng.randint(10, 99)} {rng.randint(10, 99)}",
+                            email=f"{first}.{last}".lower().replace(" ", "") + "@mail-demo.cm",
+                            phone=f"+237 6{rng.randint(50, 99)} {rng.randint(10, 99)} {rng.randint(10, 99)} {rng.randint(10, 99)}",
                             cover_letter="Madame, Monsieur, votre offre correspond à mon parcours et je serais heureux·se d'en discuter.")
             if status == "interview":
                 a.interview_at = timezone.make_aware(datetime.combine(today + timedelta(days=4), time(10, 0)))
@@ -279,7 +340,7 @@ class Command(BaseCommand):
             a.save()
         if opts.get("verbosity", 1) > 0:
             self.stdout.write(self.style.SUCCESS(
-                f"{Employee.objects.count()} employees, {Contract.objects.count()} contracts, {Leave.objects.count()} leaves, "
+                f"{EmployeeProfile.objects.count()} employees, {Contract.objects.count()} contracts, {Leave.objects.count()} leaves, "
                 f"{Attendance.objects.count()} attendance records, {Payslip.objects.count()} payslips, "
                 f"{JobOffer.objects.count()} offers, {Application.objects.count()} applications. "
-                f"Logins: hr@demo.dz / {PASSWORD} and employe@demo.dz / {PASSWORD}"))
+                f"Logins: hr@demo.cm / {PASSWORD} and employe@demo.cm / {PASSWORD}"))

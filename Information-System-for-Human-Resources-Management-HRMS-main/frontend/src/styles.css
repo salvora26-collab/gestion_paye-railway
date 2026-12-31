@@ -59,6 +59,7 @@ h3 { font-size: 1.02rem; }
 .small { font-size: 0.85rem; }
 .nowrap { white-space: nowrap; }
 .right { text-align: right; }
+.center { text-align: center; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row.between { justify-content: space-between; }
@@ -142,11 +143,30 @@ a.stat:hover { transform: translateY(-2px); text-decoration: none; }
 table.table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 .table th { text-align: left; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); font-weight: 700;
   padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface-2); white-space: nowrap; }
+.table th.right { text-align: right; }
 .table td { padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.table.contracts-table th, .table.contracts-table td, .table.contracts-table th.right { text-align: center; }
+.table.payslips-table th, .table.payslips-table td { text-align: center; }
+.table.employees-table th, .table.employees-table td { text-align: center; vertical-align: middle; }
+.table.employees-table th:first-child, .table.employees-table td:first-child { text-align: left; }
+.table.employees-table .person { justify-content: flex-start; }
+.table.attendance-table th, .table.attendance-table td { text-align: center; vertical-align: middle; }
+.table.attendance-table th:first-child, .table.attendance-table td:first-child { text-align: left; }
+.table.attendance-table .person { justify-content: flex-start; }
+.attendance-table .actions { justify-content: center; }
+.table.leaves-list-table th, .table.leaves-list-table td { text-align: center; vertical-align: middle; }
+.table.leaves-list-table th:first-child, .table.leaves-list-table td:first-child { text-align: left; }
+.table.leaves-list-table .person { justify-content: flex-start; }
+.leaves-list-table .actions { justify-content: center; }
+.table.payroll-table th, .table.payroll-table td { text-align: center; vertical-align: middle; }
+.table.payroll-table th:first-child, .table.payroll-table td:first-child { text-align: left; }
+.table.payroll-table .person { justify-content: flex-start; }
+.payroll-table .actions { justify-content: center; }
 .table tr:last-child td { border-bottom: none; }
 .table tr.click { cursor: pointer; }
 .table tr.click:hover td { background: var(--primary-soft); }
 .table .actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
+.contracts-table .actions { justify-content: center; }
 .person { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .person .meta { min-width: 0; }
 .person .meta div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -172,6 +192,9 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 20px 20px 14px; font-weight: 800; font-size: 1.15rem; color: var(--primary); }
 .brand .logo { width: 34px; height: 34px; border-radius: 10px; background: var(--primary); color: #fff; display: grid; place-items: center; }
 .brand small { display: block; color: var(--muted); font-weight: 600; font-size: 0.72rem; letter-spacing: 0.02em; }
+.brand-company { display: flex; width: 100%; flex-direction: column; align-items: center; gap: 8px; }
+.brand-company-name { max-width: 208px; color: var(--text); font-size: 0.9rem; line-height: 1.25; text-align: center; text-transform: uppercase; overflow-wrap: anywhere; }
+.brand-logo { display: block; width: 100%; max-width: 208px; height: 64px; object-fit: contain; }
 .nav { padding: 6px 12px; overflow-y: auto; flex: 1; }
 .nav .group { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 14px 10px 6px; }
 .nav a { display: flex; align-items: center; gap: 11px; padding: 10px 12px; margin: 2px 0; border-radius: 8px; color: var(--text); font-weight: 600; font-size: 0.93rem; }

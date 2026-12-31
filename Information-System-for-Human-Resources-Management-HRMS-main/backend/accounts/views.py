@@ -25,7 +25,7 @@ logger = logging.getLogger("hrms.accounts")
 
 
 def user_payload(user):
-    emp = user.employee
+    emp = user.employee_profile if user.has_employee_profile else None
     return {
         "id": user.id,
         "email": user.email,
@@ -35,6 +35,7 @@ def user_payload(user):
         "role_code": user.role,
         "company_id": user.company_id,
         "company": user.company.legal_name if user.company else None,
+        "company_logo": user.company.logo.url if user.company and user.company.logo else None,
         "is_company_leader": user.is_company_leader,
         "company_leader_profile_id": user.company_leader_profile_id,
         "company_leader_id": user.company_leader_id,
@@ -68,9 +69,14 @@ class LoginView(APIView):
     def post(self, request):
         email = str(request.data.get("email", "")).strip().lower()
         password = str(request.data.get("password", ""))
-        user = authenticate(request, username=email, password=password)
+        matches = list(User.objects.filter(email__iexact=email).order_by("pk")[:2])
+        existing = matches[0] if len(matches) == 1 else None
+        user = (
+            authenticate(request, username=existing.username, password=password)
+            if existing is not None
+            else None
+        )
         if user is None:
-            existing = User.objects.filter(username=email).first()
             if existing is not None and not existing.is_active:
                 return Response({"detail": "Ce compte est désactivé.", "code": "account_disabled"},
                                 status=status.HTTP_400_BAD_REQUEST)
@@ -287,7 +293,8 @@ class UserListCreateView(APIView):
 
     def get(self, request):
         qs = _user_queryset(request).select_related(
-            "company", "employee", "company_leader", "company_leader_profile"
+            "company", "employee_profile__service", "employee_profile__leader",
+            "company_leader", "company_leader_profile"
         )
         return Response(UserSerializer(qs, many=True).data)
 
@@ -310,7 +317,7 @@ class UserDetailView(APIView):
 
     def _get(self, request, pk):
         user = request.user
-        obj = get_object_or_404(User.objects.select_related("company", "employee"), pk=pk)
+        obj = get_object_or_404(User.objects.select_related("company", "employee_profile"), pk=pk)
         if not (user.is_super_admin or user.is_superuser):
             if not user.is_company_admin or obj.company_id != user.company_id:
                 self.permission_denied(request)

@@ -20,8 +20,10 @@ from rest_framework.throttling import SimpleRateThrottle
 from accounts.permissions import CanManageHR, CanManagePayroll
 
 from . import rules
-from .models import Application, Attendance, Contract, Employee, JobOffer, Leave, Payslip, Service
-from .serializers import (ApplicationSerializer, AttendanceSerializer, ContractSerializer, EmployeeSerializer,
+from accounts.models import CompanyLeader
+
+from .models import Application, Attendance, Contract, EmployeeProfile, JobOffer, Leave, Payslip, Service
+from .serializers import (ApplicationSerializer, AttendanceSerializer, ContractSerializer, EmployeeProfileSerializer,
                           JobOfferSerializer, LeaveSerializer, MyLeaveSerializer, PayslipSerializer,
                           PublicApplicationSerializer, PublicJobOfferSerializer, ServiceSerializer)
 
@@ -41,7 +43,6 @@ class IsHR(BasePermission):
                 user.is_company_admin
                 or user.is_hr_manager
                 or user.is_payroll_manager
-                or user.is_manager
             )
         return bool(
             user.is_company_admin
@@ -52,11 +53,15 @@ class IsHR(BasePermission):
 
 class IsEmployee(BasePermission):
     def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated and request.user.employee_id)
+        return bool(request.user and request.user.is_authenticated and request.user.has_employee_profile)
 
 
 class HROrReadOnly(BasePermission):
     def has_permission(self, request, view):
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            user = getattr(request, "user", None)
+            if user and user.is_authenticated and user.has_employee_profile:
+                return True
         return CanManageHR().has_permission(request, view)
 
 
@@ -83,17 +88,6 @@ def new_password() -> str:
     return secrets.token_urlsafe(9)
 
 
-def create_account(emp: Employee) -> str:
-    """A login for an employee, with a temporary password that HR hands over (shown once)."""
-    password = new_password()
-    if User.objects.filter(username=emp.email).exists():
-        raise ValidationError({"email": "A user account already uses this email."})
-    user = User.objects.create_user(username=emp.email, email=emp.email, password=password, first_name=emp.first_name,
-                                    last_name=emp.last_name, role=User.Role.EMPLOYEE, employee=emp,
-                                    company=emp.company, must_change_password=True)
-    return password
-
-
 def company_id(request) -> int | None:
     """Id de l'entreprise de l'utilisateur connecté, ou None pour un superadministrateur (pas de cloisonnement)."""
     user = request.user
@@ -108,7 +102,7 @@ def on_leave_ids(on: date | None = None, company_id: int | None = None) -> set:
     on = on or timezone.localdate()
     qs = Leave.objects.filter(status=Leave.Status.APPROVED, start_date__lte=on, end_date__gte=on)
     if company_id is not None:
-        qs = qs.filter(employee__company_id=company_id)
+        qs = qs.filter(employee__user__company_id=company_id)
     return set(qs.values_list("employee_id", flat=True))
 
 
@@ -137,18 +131,21 @@ class ServiceViewSet(viewsets.ModelViewSet):
 
 # ------------------------------------------------------------------------------ employees
 class EmployeeViewSet(viewsets.ModelViewSet):
-    serializer_class = EmployeeSerializer
+    serializer_class = EmployeeProfileSerializer
     permission_classes = [IsHR]
 
     def get_queryset(self):
-        qs = Employee.objects.select_related("service", "company").prefetch_related("contracts")
+        qs = EmployeeProfile.objects.select_related("service", "user", "leader__user").prefetch_related("contracts")
         cid = company_id(self.request)
         if cid is not None:
-            qs = qs.filter(company_id=cid)
+            qs = qs.filter(user__company_id=cid)
         p = self.request.query_params
         if p.get("q"):
             q = p["q"].strip()
-            qs = qs.filter(Q(first_name__icontains=q) | Q(last_name__icontains=q) | Q(email__icontains=q) | Q(position__icontains=q))
+            qs = qs.filter(
+                Q(user__first_name__icontains=q) | Q(user__last_name__icontains=q)
+                | Q(user__email__icontains=q) | Q(position__icontains=q)
+            )
         if p.get("service"):
             qs = qs.filter(service_id=p["service"])
         if p.get("status") in ("active", "inactive"):
@@ -158,32 +155,17 @@ class EmployeeViewSet(viewsets.ModelViewSet):
     def get_serializer_context(self):
         return {**super().get_serializer_context(), "on_leave_ids": on_leave_ids()}
 
-    def perform_update(self, serializer):
-        cid = company_id(self.request)
-        if cid is not None:
-            service = serializer.validated_data.get("service", serializer.instance.service)
-            if service.company_id != cid:
-                raise ValidationError({"service": "Ce service appartient à une autre entreprise."})
-            if serializer.instance.company_id != cid:
-                raise ValidationError({"detail": "Cet employé appartient à une autre entreprise."})
-        serializer.save()
-
     @transaction.atomic
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data)
         ser.is_valid(raise_exception=True)
         cid = company_id(request)
-        if cid is not None:
-            service = ser.validated_data.get("service")
-            if not service or service.company_id != cid:
-                raise ValidationError({"service": "Ce service appartient à une autre entreprise."})
-            emp = ser.save(company_id=cid)
-        else:
-            emp = ser.save()
+        service = ser.validated_data["service"]
+        if cid is not None and service.company_id != cid:
+            raise ValidationError({"service": "Ce service appartient à une autre entreprise."})
+        emp = ser.save()
         data = dict(self.get_serializer(emp).data)
-        if str(request.data.get("create_account", "true")).lower() not in ("false", "0", "no"):
-            data["temporary_password"] = create_account(emp)
-            data["has_account"] = True
+        data["temporary_password"] = ser.temporary_password
         return Response(data, status=status.HTTP_201_CREATED)
 
     def retrieve(self, request, *args, **kwargs):
@@ -205,36 +187,30 @@ class EmployeeViewSet(viewsets.ModelViewSet):
         emp = self.get_object()
         if emp.contracts.exists() or emp.payslips.exists():
             raise rules.RuleError("has_history", "This employee has contracts or payslips: deactivate instead of deleting.")
-        if hasattr(emp, "user") and emp.user:
-            emp.user.delete()
-        emp.delete()
+        emp.user.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["post"])
     def deactivate(self, request, pk=None):
         emp = self.get_object()
-        emp.status = Employee.Status.INACTIVE
+        emp.status = EmployeeProfile.Status.INACTIVE
         emp.save()
-        if hasattr(emp, "user") and emp.user:
-            emp.user.is_active = False
-            emp.user.save()
+        emp.user.is_active = False
+        emp.user.save()
         return Response(self.get_serializer(emp).data)
 
     @action(detail=True, methods=["post"])
     def reactivate(self, request, pk=None):
         emp = self.get_object()
-        emp.status = Employee.Status.ACTIVE
+        emp.status = EmployeeProfile.Status.ACTIVE
         emp.save()
-        if hasattr(emp, "user") and emp.user:
-            emp.user.is_active = True
-            emp.user.save()
+        emp.user.is_active = True
+        emp.user.save()
         return Response(self.get_serializer(emp).data)
 
     @action(detail=True, methods=["post"], url_path="reset-password")
     def reset_password(self, request, pk=None):
         emp = self.get_object()
-        if not (hasattr(emp, "user") and emp.user):
-            return Response({"temporary_password": create_account(emp)})
         password = new_password()
         emp.user.set_password(password)
         emp.user.must_change_password = True
@@ -248,10 +224,10 @@ class ContractViewSet(viewsets.ModelViewSet):
     permission_classes = [IsHR]
 
     def get_queryset(self):
-        qs = Contract.objects.select_related("employee")
+        qs = Contract.objects.select_related("employee__user__company")
         cid = company_id(self.request)
         if cid is not None:
-            qs = qs.filter(employee__company_id=cid)
+            qs = qs.filter(employee__user__company_id=cid)
         p = self.request.query_params
         if p.get("employee"):
             qs = qs.filter(employee_id=p["employee"])
@@ -301,10 +277,10 @@ class LeaveViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_queryset(self):
-        qs = Leave.objects.select_related("employee__service", "decided_by")
+        qs = Leave.objects.select_related("employee__service", "employee__user", "employee__leader__user", "decided_by")
         cid = company_id(self.request)
         if cid is not None:
-            qs = qs.filter(employee__company_id=cid)
+            qs = qs.filter(employee__user__company_id=cid)
         p = self.request.query_params
         for key in ("status", "type"):
             if p.get(key):
@@ -358,10 +334,10 @@ class AttendanceViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     permission_classes = [IsHR]
 
     def get_queryset(self):
-        qs = Attendance.objects.select_related("employee")
+        qs = Attendance.objects.select_related("employee__user", "employee__service")
         cid = company_id(self.request)
         if cid is not None:
-            qs = qs.filter(employee__company_id=cid)
+            qs = qs.filter(employee__user__company_id=cid)
         p = self.request.query_params
         if p.get("employee"):
             qs = qs.filter(employee_id=p["employee"])
@@ -386,7 +362,7 @@ class AttendanceViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     @action(detail=False, methods=["post"])
     def mark(self, request):
         cid = company_id(request)
-        qs = Employee.objects.all() if cid is None else Employee.objects.filter(company_id=cid)
+        qs = EmployeeProfile.objects.all() if cid is None else EmployeeProfile.objects.filter(user__company_id=cid)
         emp = get_object_or_404(qs, pk=request.data.get("employee"))
         on = parse_day(request.data.get("date"))
         state = request.data.get("status")
@@ -412,10 +388,10 @@ class PayslipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_queryset(self):
-        qs = Payslip.objects.select_related("employee__service")
+        qs = Payslip.objects.select_related("employee__service", "employee__user__company")
         cid = company_id(self.request)
         if cid is not None:
-            qs = qs.filter(employee__company_id=cid)
+            qs = qs.filter(employee__user__company_id=cid)
         p = self.request.query_params
         if p.get("period"):
             qs = qs.filter(period=parse_month(p["period"]))
@@ -448,7 +424,7 @@ class PayslipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
         qs = Payslip.objects.filter(period=period, status=Payslip.Status.DRAFT)
         cid = company_id(request)
         if cid is not None:
-            qs = qs.filter(employee__company_id=cid)
+            qs = qs.filter(employee__user__company_id=cid)
         for p in qs:
             rules.validate_payslip(p)
             n += 1
@@ -515,12 +491,36 @@ class ApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixin
         service = get_object_or_404(Service, pk=service_id)
         if cid is not None and service.company_id != cid:
             raise ValidationError({"service": "Ce service appartient à une autre entreprise."})
-        if Employee.objects.filter(email=app.email).exists():
-            raise ValidationError({"email": "An employee already uses this email."})
+        if User.objects.filter(email__iexact=app.email).exists():
+            raise ValidationError({"email": "A user account already uses this email."})
         start = parse_day(request.data.get("start_date"))
-        emp = Employee.objects.create(first_name=app.first_name, last_name=app.last_name, email=app.email, phone=app.phone,
-                                      service=service, position=offer.title, hire_date=start,
-                                      company_id=cid or service.company_id or self.request.user.company_id)
+        if service.company_id is None:
+            raise ValidationError({"service": "The selected service is not assigned to a company."})
+        leader = get_object_or_404(
+            CompanyLeader.objects.filter(company_id=service.company_id, user__is_active=True),
+            pk=request.data.get("leader"),
+        )
+        if service.company_id != offer.service.company_id:
+            raise ValidationError({"service": "The service must belong to the job offer's company."})
+        password = new_password()
+        user = User.objects.create_user(
+            username=app.email,
+            email=app.email,
+            password=password,
+            first_name=app.first_name,
+            last_name=app.last_name,
+            role="",
+            company_id=service.company_id,
+            must_change_password=True,
+        )
+        emp = EmployeeProfile.objects.create(
+            user=user,
+            leader=leader,
+            phone=app.phone,
+            service=service,
+            position=offer.title,
+            hire_date=start,
+        )
         result = {"employee": emp.id}
         salary = request.data.get("monthly_salary")
         if salary not in (None, ""):
@@ -531,7 +531,7 @@ class ApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixin
             rules.validate_contract(c)
             c.save()
             result["contract"] = c.id
-        result["temporary_password"] = create_account(emp)
+        result["temporary_password"] = password
         app.status, app.employee = Application.Status.HIRED, emp
         app.save()
         return Response(result, status=status.HTTP_201_CREATED)
@@ -598,13 +598,13 @@ def public_settings(request):
 def dashboard(request):
     today = timezone.localdate()
     cid = company_id(request)
-    active = Employee.objects.filter(status=Employee.Status.ACTIVE)
+    active = EmployeeProfile.objects.filter(status=EmployeeProfile.Status.ACTIVE)
     if cid is not None:
-        active = active.filter(company_id=cid)
+        active = active.filter(user__company_id=cid)
     leave_ids = on_leave_ids(today, cid) & set(active.values_list("id", flat=True))
     contracts_qs = Contract.objects.select_related("employee").filter(archived=False)
     if cid is not None:
-        contracts_qs = contracts_qs.filter(employee__company_id=cid)
+        contracts_qs = contracts_qs.filter(employee__user__company_id=cid)
     contracts = [c for c in contracts_qs if c.state(today) == "active"]
     ending = sorted([c for c in contracts if c.end_date and c.end_date <= today + timedelta(days=45)], key=lambda c: c.end_date)
     sheet = rules.day_sheet(today, cid)
@@ -613,14 +613,14 @@ def dashboard(request):
     if last_period:
         payslips = Payslip.objects.filter(period=last_period)
         if cid is not None:
-            payslips = payslips.filter(employee__company_id=cid)
+            payslips = payslips.filter(employee__user__company_id=cid)
         agg = payslips.aggregate(total=Sum("net"), n=Count("id"))
         payroll = {"period": last_period.isoformat(), "total_net": float(agg["total"] or 0), "count": agg["n"],
                    "validated": payslips.filter(status="validated").count()}
     hires = Counter()
-    hires_qs = Employee.objects.filter(hire_date__gte=today.replace(day=1) - timedelta(days=365))
+    hires_qs = EmployeeProfile.objects.filter(hire_date__gte=today.replace(day=1) - timedelta(days=365))
     if cid is not None:
-        hires_qs = hires_qs.filter(company_id=cid)
+        hires_qs = hires_qs.filter(user__company_id=cid)
     for d in hires_qs.values_list("hire_date", flat=True):
         hires[d.strftime("%Y-%m")] += 1
     months = []
@@ -633,7 +633,7 @@ def dashboard(request):
         "employees": active.count(),
         "on_leave": len(leave_ids),
         "services": (Service.objects.filter(company_id=cid) if cid is not None else Service.objects).count(),
-        "pending_leaves": (Leave.objects.filter(employee__company_id=cid) if cid is not None else Leave.objects).filter(status=Leave.Status.PENDING).count(),
+        "pending_leaves": (Leave.objects.filter(employee__user__company_id=cid) if cid is not None else Leave.objects).filter(status=Leave.Status.PENDING).count(),
         "active_contracts": len(contracts),
         "contracts_by_type": dict(Counter(c.type for c in contracts)),
         "contracts_ending": [{"id": c.id, "employee": c.employee_id, "employee_name": c.employee.full_name, "type": c.type,
@@ -644,18 +644,18 @@ def dashboard(request):
         "headcount_by_service": list((Service.objects.filter(company_id=cid) if cid is not None else Service.objects)
                                      .annotate(n=Count("employees", filter=Q(employees__status="active")))
                                      .values("id", "name", "n")),
-        "leaves_by_type": dict((Leave.objects.filter(employee__company_id=cid) if cid is not None else Leave.objects)
+        "leaves_by_type": dict((Leave.objects.filter(employee__user__company_id=cid) if cid is not None else Leave.objects)
                                .filter(status="approved", start_date__year=today.year)
                                .values_list("type").annotate(d=Sum("days")).values_list("type", "d")),
         "hires_by_month": [{"month": mm, "n": hires.get(mm, 0)} for mm in reversed(months)],
         "payroll": payroll,
-        "pending_list": LeaveSerializer((Leave.objects.filter(employee__company_id=cid) if cid is not None else Leave.objects).filter(status="pending").select_related("employee__service")[:6], many=True).data,
+        "pending_list": LeaveSerializer((Leave.objects.filter(employee__user__company_id=cid) if cid is not None else Leave.objects).filter(status="pending").select_related("employee__service", "employee__user")[:6], many=True).data,
     })
 
 
 # ------------------------------------------------------------------------------ employee portal (/api/me/...)
-def me_employee(request) -> Employee:
-    return request.user.employee
+def me_employee(request) -> EmployeeProfile:
+    return request.user.employee_profile
 
 
 @api_view(["GET", "PATCH"])
@@ -664,10 +664,10 @@ def my_profile(request):
     emp = me_employee(request)
     if request.method == "PATCH":
         allowed = {k: v for k, v in request.data.items() if k in ("phone", "address")}
-        ser = EmployeeSerializer(emp, data=allowed, partial=True)
+        ser = EmployeeProfileSerializer(emp, data=allowed, partial=True)
         ser.is_valid(raise_exception=True)
         ser.save()
-    data = dict(EmployeeSerializer(emp).data)
+    data = dict(EmployeeProfileSerializer(emp).data)
     c = rules.active_contract(emp)
     data["contract_detail"] = ContractSerializer(c).data if c else None
     data["balance"] = rules.leave_balance(emp).as_dict()

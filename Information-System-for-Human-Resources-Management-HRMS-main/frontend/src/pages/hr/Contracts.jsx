@@ -55,23 +55,23 @@ export function ContractRows({ rows, onEdit, onArchive, showEmployee = true }) {
   const { t } = i;
   return (
     <div className="table-wrap">
-      <table className="table">
+      <table className="table contracts-table">
         <thead><tr>
           {showEmployee && <th>{t("field.employee")}</th>}
-          <th>{t("field.type")}</th><th>{t("field.start_date")}</th><th>{t("field.end_date")}</th>
+          <th className="center">{t("field.type")}</th><th className="right nowrap">{t("field.start_date")}</th><th className="right nowrap">{t("field.end_date")}</th>
           <th className="right">{t("field.monthly_salary")}</th><th className="right hide-sm">{t("field.daily_salary")}</th>
-          <th>{t("field.state")}</th><th />
+          <th className="center">{t("field.state")}</th><th />
         </tr></thead>
         <tbody>
           {rows.map((c) => (
             <tr key={c.id}>
               {showEmployee && <td><Link to={`/hr/employees/${c.employee}`}><b>{c.employee_name}</b></Link></td>}
-              <td><span className="badge blue">{t("contract." + c.type)}</span></td>
-              <td className="nowrap">{i.date(c.start_date)}</td>
-              <td className="nowrap">{c.end_date ? i.date(c.end_date) : <span className="muted">{t("contracts.open_ended")}</span>}</td>
+              <td className="center"><span className="badge blue">{t("contract." + c.type)}</span></td>
+              <td className="right nowrap">{i.date(c.start_date)}</td>
+              <td className="right nowrap">{c.end_date ? i.date(c.end_date) : <span className="muted">{t("contracts.open_ended")}</span>}</td>
               <td className="num">{i.amount(c.monthly_salary)}</td>
               <td className="num hide-sm">{i.amount(c.daily_salary)}</td>
-              <td><StatusBadge group="cstate" value={c.state} /></td>
+              <td className="center"><StatusBadge group="cstate" value={c.state} /></td>
               <td>
                 {c.state !== "archived" && (
                   <div className="actions">

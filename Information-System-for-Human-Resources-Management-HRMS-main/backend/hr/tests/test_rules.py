@@ -4,16 +4,46 @@ from decimal import Decimal
 from django.test import TestCase
 from django.utils import timezone
 
+from accounts.models import Company, CompanyLeader, User
 from hr import rules
-from hr.models import Attendance, Contract, Employee, Leave, Payslip, Service
+from hr.models import Attendance, Contract, EmployeeProfile, Leave, Payslip, Service
 
 
 def make_employee(**kw):
-    service = Service.objects.get_or_create(name=kw.pop("service", "Informatique"))[0]
-    defaults = dict(first_name="Test", last_name="User", email=f"t{Employee.objects.count()}@x.dz", service=service,
-                    hire_date=date(2020, 1, 1))
+    monthly_working_days = kw.pop("monthly_working_days", 30)
+    company = Company.objects.filter(legal_name="Test Company").first()
+    if company is None:
+        leader = CompanyLeader.objects.create(name="Company Director")
+        company = Company.objects.create(
+            legal_name="Test Company", director=leader, monthly_working_days=monthly_working_days,
+        )
+        leader.company = company
+        leader.save(update_fields=["company"])
+    leader = company.director
+    director, _ = User.objects.get_or_create(
+        username="director@test.cm",
+        defaults={
+            "email": "director@test.cm",
+            "first_name": "Company",
+            "last_name": "Director",
+            "role": User.Role.COMPANY_ADMIN,
+            "company": company,
+        },
+    )
+    if leader.user_id is None:
+        leader.user = director
+        leader.save(update_fields=["user"])
+    service = Service.objects.get_or_create(name=kw.pop("service", "Informatique"), company=company)[0]
+    first_name = kw.pop("first_name", "Test")
+    last_name = kw.pop("last_name", "User")
+    email = kw.pop("email", f"t{EmployeeProfile.objects.count()}@x.cm")
+    user = User.objects.create_user(
+        username=email, email=email, password="TestPass1234!", first_name=first_name, last_name=last_name,
+        company=company,
+    )
+    defaults = dict(leader=leader, service=service, hire_date=date(2020, 1, 1))
     defaults.update(kw)
-    return Employee.objects.create(**defaults)
+    return EmployeeProfile.objects.create(user=user, **defaults)
 
 
 class CalendarTests(TestCase):
@@ -118,8 +148,10 @@ class ContractTests(TestCase):
 
 class PayrollTests(TestCase):
     def setUp(self):
-        self.emp = make_employee(hire_date=date(2024, 1, 1))
-        Contract.objects.create(employee=self.emp, type="CDI", start_date=date(2024, 1, 1), monthly_salary=Decimal("90000"))
+        self.emp = make_employee(hire_date=date(2024, 1, 1), monthly_working_days=24)
+        self.contract = Contract.objects.create(
+            employee=self.emp, type="CDI", start_date=date(2024, 1, 1), monthly_salary=Decimal("90000"),
+        )
 
     def test_absences_unpaid_leave_bonus_advance(self):
         Attendance.objects.create(employee=self.emp, date=date(2026, 3, 2), status="absent")
@@ -129,12 +161,14 @@ class PayrollTests(TestCase):
         p = rules.compute_payslip(Payslip(employee=self.emp, period=date(2026, 3, 1), bonus=Decimal("6000"), advance=Decimal("10000")))
         self.assertEqual((p.absence_days, p.unpaid_leave_days), (1, 2))
         self.assertEqual(p.base_salary, Decimal("90000.00"))
-        self.assertEqual(p.absence_deduction, Decimal("9000.00"))         # 3 days x 90000 / 30
-        self.assertEqual(p.gross, Decimal("87000.00"))
-        self.assertEqual(p.social_security, Decimal("7830.00"))           # 9 %
-        self.assertEqual(p.net, Decimal("69170.00"))                      # 87000 - 7830 - 10000
+        self.assertEqual(p.monthly_working_days, 24)
+        self.assertEqual(p.absence_deduction, Decimal("11250.00"))        # 3 days x 90000 / 24
+        self.assertEqual(self.contract.daily_salary, Decimal("3750.00"))
+        self.assertEqual(p.gross, Decimal("84750.00"))
+        self.assertEqual(p.social_security, Decimal("7627.50"))           # 9 %
+        self.assertEqual(p.net, Decimal("67122.50"))                       # 84750 - 7627.50 - 10000
 
-    def test_prorata_and_generation(self):
+    def test_midmonth_contract_keeps_full_monthly_salary_and_generates_payroll(self):
         new = make_employee(hire_date=date(2026, 3, 16))
         Contract.objects.create(employee=new, type="CDD", start_date=date(2026, 3, 16), end_date=date(2026, 9, 15),
                                 monthly_salary=Decimal("62000"))
@@ -142,7 +176,8 @@ class PayrollTests(TestCase):
         self.assertEqual(res["created"], 2)
         p = Payslip.objects.get(employee=new)
         self.assertEqual(p.prorata_days, 16)
-        self.assertEqual(p.base_salary, Decimal("32000.00"))             # 62000 x 16 / 31
+        self.assertEqual(p.monthly_working_days, 24)
+        self.assertEqual(p.base_salary, Decimal("62000.00"))
         rules.validate_payslip(p)
         res = rules.generate_payroll(date(2026, 3, 1))
         self.assertEqual((res["updated"], res["skipped_validated"]), (1, 1))

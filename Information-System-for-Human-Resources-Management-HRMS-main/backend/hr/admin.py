@@ -1,6 +1,8 @@
+from django import forms
 from django.contrib import admin
+from django.core.exceptions import ValidationError
 
-from .models import Application, Attendance, Contract, Employee, JobOffer, Leave, Payslip, Service
+from .models import Application, Attendance, Contract, EmployeeProfile, JobOffer, Leave, Payslip, Service
 
 
 class SuperAdminOnly:
@@ -25,11 +27,32 @@ class ServiceAdmin(SuperAdminOnly, admin.ModelAdmin):
     search_fields = ["name"]
 
 
-@admin.register(Employee)
-class EmployeeAdmin(SuperAdminOnly, admin.ModelAdmin):
-    list_display = ["last_name", "first_name", "email", "service", "position", "status", "hire_date"]
+@admin.register(EmployeeProfile)
+class EmployeeProfileAdmin(SuperAdminOnly, admin.ModelAdmin):
+    class EmployeeProfileAdminForm(forms.ModelForm):
+        class Meta:
+            model = EmployeeProfile
+            fields = "__all__"
+
+        def clean(self):
+            cleaned_data = super().clean()
+            user = cleaned_data.get("user")
+            service = cleaned_data.get("service")
+            leader = cleaned_data.get("leader")
+            if user and not user.company_id:
+                self.add_error("user", ValidationError("Le compte employé doit être rattaché à une entreprise."))
+            if user and service and service.company_id != user.company_id:
+                self.add_error("service", ValidationError("Le service et l'employé doivent appartenir à la même entreprise."))
+            if user and leader and leader.company_id != user.company_id:
+                self.add_error("leader", ValidationError("Le dirigeant et l'employé doivent appartenir à la même entreprise."))
+            if leader and leader.user_id and not leader.user.is_active:
+                self.add_error("leader", ValidationError("Le compte du dirigeant doit être actif."))
+            return cleaned_data
+
+    form = EmployeeProfileAdminForm
+    list_display = ["user", "leader", "service", "position", "status", "hire_date"]
     list_filter = ["service", "status"]
-    search_fields = ["first_name", "last_name", "email"]
+    search_fields = ["user__first_name", "user__last_name", "user__email"]
 
 
 @admin.register(Contract)

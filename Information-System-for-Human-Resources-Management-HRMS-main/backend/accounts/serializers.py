@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from rest_framework import serializers
 
 from .models import Company, CompanyLeader, User
@@ -11,14 +12,33 @@ User = get_user_model()
 class CompanyLeaderSerializer(serializers.ModelSerializer):
     login_user_id = serializers.IntegerField(source="user_id", read_only=True)
     login_user_active = serializers.SerializerMethodField()
+    first_name = serializers.SerializerMethodField()
+    last_name = serializers.SerializerMethodField()
+    display_name = serializers.SerializerMethodField()
 
     class Meta:
         model = CompanyLeader
         fields = [
-            "id", "company", "first_name", "last_name", "position", "created_at",
+            "id", "company", "first_name", "last_name", "name", "display_name", "position", "created_at",
             "login_user_id", "login_user_active",
         ]
         read_only_fields = ["id", "company", "created_at"]
+
+    def get_first_name(self, obj):
+        if obj.user_id:
+            return obj.user.first_name
+        return obj.name.strip().split(maxsplit=1)[0] if obj.name.strip() else ""
+
+    def get_last_name(self, obj):
+        if obj.user_id:
+            return obj.user.last_name
+        parts = obj.name.strip().split(maxsplit=1)
+        return parts[1] if len(parts) == 2 else ""
+
+    def get_display_name(self, obj):
+        if obj.user_id:
+            return obj.user.get_full_name().strip() or obj.name or obj.user.email
+        return obj.name
 
     def get_login_user_active(self, obj):
         return bool(obj.user_id and obj.user.is_active)
@@ -33,8 +53,8 @@ class CompanySerializer(serializers.ModelSerializer):
         fields = [
             "id", "legal_name", "acronym", "legal_form", "legal_creation_date", "created_at",
             "activity_sector", "official_description", "nationality", "tax_identification_number",
-            "country", "city", "district", "postal_box", "website", "logo", "logo_url",
-            "director_first_name", "director_last_name", "is_active", "updated_at", "leaders",
+            "country", "localisation", "postal_box", "website", "logo", "logo_url", "monthly_working_days",
+            "director", "is_active", "updated_at", "leaders",
         ]
         read_only_fields = ["id", "created_at", "updated_at", "leaders", "logo_url"]
 
@@ -52,11 +72,51 @@ class CompanySerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, data):
-        # is_active ne peut être modifié que par un SUPER_ADMIN (vu côté vue).
+        director = data.get("director", self.instance.director if self.instance else None)
+        company_id = self.instance.pk if self.instance else None
+        if director is None:
+            raise serializers.ValidationError({"director": "Un dirigeant doit être sélectionné."})
+        if not director.user_id and not director.name.strip():
+            raise serializers.ValidationError(
+                {"director": "Le dirigeant doit avoir un nom ou un compte utilisateur."}
+            )
+        if director.company_id not in (None, company_id):
+            raise serializers.ValidationError({"director": "Le dirigeant doit appartenir à cette entreprise."})
+        if director.user_id:
+            if director.user.role != User.Role.COMPANY_ADMIN or not director.user.is_active:
+                raise serializers.ValidationError(
+                    {"director": "Le compte du dirigeant doit être un administrateur actif."}
+                )
+            if director.user.company_id not in (None, company_id):
+                raise serializers.ValidationError(
+                    {"director": "Le compte du dirigeant doit appartenir à cette entreprise."}
+                )
         return data
+
+    def _attach_director(self, company):
+        director = company.director
+        if director.company_id is None:
+            director.company = company
+            director.save(update_fields=["company"])
+        if director.user_id and director.user.company_id is None:
+            director.user.company = company
+            director.user.save(update_fields=["company"])
+
+    @transaction.atomic
+    def create(self, validated_data):
+        company = super().create(validated_data)
+        self._attach_director(company)
+        return company
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        company = super().update(instance, validated_data)
+        self._attach_director(company)
+        return company
 
 
 class UserSerializer(serializers.ModelSerializer):
+    employee = serializers.SerializerMethodField()
     company = CompanySerializer(read_only=True)
     company_id = serializers.PrimaryKeyRelatedField(
         queryset=Company.objects.all(), source="company", write_only=True, required=False, allow_null=True
@@ -73,6 +133,9 @@ class UserSerializer(serializers.ModelSerializer):
 
     company_leader_id = serializers.IntegerField(read_only=True)
     is_company_leader = serializers.BooleanField(read_only=True)
+
+    def get_employee(self, obj):
+        return obj.employee_profile.pk if obj.has_employee_profile else None
 
     def validate(self, data):
         request = self.context.get("request")

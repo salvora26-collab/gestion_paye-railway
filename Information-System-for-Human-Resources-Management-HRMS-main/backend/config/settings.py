@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-FRONTEND_DIST = BASE_DIR.parent / "frontend" / "dist"
 
 
 def env_bool(name: str, default: bool) -> bool:
@@ -50,21 +49,16 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
-    "django.middleware.locale.LocaleMiddleware",          # API messages in French or English (Accept-Language)
+    "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
-try:  # WhiteNoise serves the built React app and the static files in production
-    import whitenoise  # noqa: F401
-    MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
-    WHITENOISE_ROOT = FRONTEND_DIST if FRONTEND_DIST.exists() else None
-except ImportError:
-    pass
 
 ROOT_URLCONF = "config.urls"
+
 TEMPLATES = [{
     "BACKEND": "django.template.backends.django.DjangoTemplates",
     "DIRS": [],
@@ -75,6 +69,7 @@ TEMPLATES = [{
         "django.contrib.messages.context_processors.messages",
     ]},
 }]
+
 WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
@@ -92,13 +87,13 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = "fr"
 LANGUAGES = [("fr", "Français"), ("en", "English")]
-TIME_ZONE = "Africa/Algiers"
+TIME_ZONE = "Africa/Douala"
 USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-MEDIA_URL = "media/"
+MEDIA_URL = "/media/"
 MEDIA_ROOT = Path(os.environ.get("DJANGO_MEDIA_ROOT", BASE_DIR / "media"))
 DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -123,16 +118,15 @@ if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
 
-# Business rules (see hr/rules.py). Algerian defaults: Friday-Saturday weekend, 2.5 days of annual
-# leave per month worked (30 days a year), employee social security contribution of 9 %.
+# Business rules (see hr/rules.py). These retained configurable defaults are not validated against
+# Cameroonian labor law: Friday-Saturday weekend, 2.5 leave days per month and 9 % social security.
 HR_RULES = {
     "WEEKEND": [4, 5],                      # Python weekday numbers: 4 = Friday, 5 = Saturday
     "ANNUAL_LEAVE_DAYS_PER_MONTH": "2.5",
     "ANNUAL_LEAVE_MAX": 30,
     "MAX_LEAVE_DAYS": {"maternity": 98, "paternity": 3},   # maternity in calendar days, paternity in working days
-    "DAYS_FOR_DAILY_RATE": 30,              # daily rate = monthly salary / 30
     "SOCIAL_SECURITY_RATE": "0.09",
-    "CURRENCY": "DZD",
+    "CURRENCY": "XAF",
     "CV_MAX_BYTES": 2 * 1024 * 1024,
 }
 

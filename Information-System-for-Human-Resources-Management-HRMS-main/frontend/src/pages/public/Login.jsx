@@ -7,8 +7,8 @@ import { ErrorBox, Field, Input } from "../../ui.jsx";
 
 // fictional accounts of the online demo (created by `manage.py seed_demo`)
 const DEMO_ACCOUNTS = [
-  { email: "hr@demo.dz", icon: UserCog, who: "Leila Hamidi", role: "role.hr" },
-  { email: "employe@demo.dz", icon: UserRound, who: "Yasmine Kaci", role: "role.employee" },
+  { email: "hr@demo.cm", icon: UserCog, who: "Leila Hamidi", role: "role.hr" },
+  { email: "employe@demo.cm", icon: UserRound, who: "Yasmine Kaci", role: "role.employee" },
 ];
 const DEMO_PASSWORD = "demo1234";
 
@@ -28,7 +28,7 @@ export default function Login() {
       const me = await login(email, password);
       const from = loc.state && loc.state.from;
       const role = me.role_code || me.role;
-      const canAccessHr = ["hr_manager", "payroll_manager", "company_admin", "super_admin", "manager"].includes(role);
+      const canAccessHr = ["hr_manager", "payroll_manager", "company_admin", "super_admin"].includes(role);
       const ok = from && !me.must_change_password && (canAccessHr || !from.startsWith("/hr"));
       navigate(ok ? from : homeFor(me), { replace: true });
     } catch (err) {

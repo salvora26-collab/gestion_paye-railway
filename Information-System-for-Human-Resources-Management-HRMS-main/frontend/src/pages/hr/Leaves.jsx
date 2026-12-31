@@ -70,13 +70,13 @@ function DecideModal({ leave, approve, onClose, onDone }) {
   );
 }
 
-export function LeaveRows({ rows, onDecide, onCancel, showEmployee = true }) {
+export function LeaveRows({ rows, onDecide, onCancel, showEmployee = true, tableClassName = "" }) {
   const i = useI18n();
   const { t } = i;
   const { today } = useAuth();
   return (
     <div className="table-wrap">
-      <table className="table">
+      <table className={`table ${tableClassName}`}>
         <thead><tr>
           {showEmployee && <th>{t("field.employee")}</th>}
           <th>{t("field.type")}</th><th>{t("leaves.period")}</th><th className="right">{t("leaves.days")}</th>
@@ -175,7 +175,7 @@ export default function Leaves() {
           <span className="muted small">{list.data ? t("leaves.count", { n: list.data.length }) : ""}</span>
         </div>
         <Async q={list}>
-          {(rows) => rows.length ? <LeaveRows rows={rows} onDecide={decide} onCancel={cancel} />
+          {(rows) => rows.length ? <LeaveRows rows={rows} onDecide={decide} onCancel={cancel} tableClassName="leaves-list-table" />
             : <Empty icon={CalendarDays}>{status === "pending" ? t("dash.no_pending") : t("leaves.none")}</Empty>}
         </Async>
       </div>

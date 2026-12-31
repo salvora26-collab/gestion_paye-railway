@@ -12,16 +12,34 @@ import {
 export function EmployeeForm({ employee, onClose, onSaved }) {
   const i = useI18n();
   const { t } = i;
-  const { today } = useAuth();
+  const { today, isSuperAdmin } = useAuth();
   const services = useApi(() => api.get("/services/"));
+  const companies = useApi(() => api.get(isSuperAdmin ? "/companies/" : "/companies/me/"));
+  const [serviceId, setServiceId] = useState(String(employee?.service || ""));
+  const [leaderId, setLeaderId] = useState(String(employee?.leader || ""));
+  const [role, setRole] = useState(employee?.role || "");
   const editing = !!employee;
   const e = employee || {};
+  const roleOptions = [
+    ["", t("accounts.role_employee")],
+    ["super_admin", t("accounts.role_super_admin")],
+    ["company_admin", t("accounts.role_company_admin")],
+    ["hr_manager", t("accounts.role_hr")],
+    ["payroll_manager", t("accounts.role_payroll")],
+  ];
+  const service = (services.data || []).find((row) => String(row.id) === serviceId);
+  const companyRows = Array.isArray(companies.data) ? companies.data : companies.data ? [companies.data] : [];
+  const company = companyRows.find((row) => String(row.id) === String(service?.company_id || e.company_id));
+  const leaders = (company?.leaders || [])
+    .filter((leader) => (
+      (leader.login_user_id && leader.login_user_active) || String(leader.id) === String(e.leader)
+    ))
+    .map((leader) => [leader.id, leader.display_name || `${leader.first_name} ${leader.last_name}`]);
   return (
     <FormModal wide title={editing ? t("employees.edit") : t("employees.new")} onClose={onClose}
       submitLabel={editing ? t("common.save") : t("employees.create")}
       submit={async (fd) => {
         const data = formObject(fd, ["birth_date"]);
-        if (!editing) data.create_account = fd.get("create_account") === "on";
         const saved = editing ? await api.patch(`/employees/${e.id}/`, data) : await api.post("/employees/", data);
         onSaved(saved);
       }}>
@@ -31,17 +49,26 @@ export function EmployeeForm({ employee, onClose, onSaved }) {
         <Field label={t("field.email")} name="email"><Input name="email" type="email" required defaultValue={e.email} /></Field>
         <Field label={t("field.phone")} name="phone"><Input name="phone" type="tel" defaultValue={e.phone} /></Field>
         <Field label={t("field.service")} name="service">
-          <Select name="service" required defaultValue={e.service || ""} placeholder={t("common.choose")}
+          <Select name="service" required value={serviceId} onChange={(event) => {
+            setServiceId(event.target.value);
+            setLeaderId("");
+          }} placeholder={t("common.choose")}
             options={(services.data || []).map((s) => [s.id, s.name])} />
+        </Field>
+        {editing && (
+          <Field label={t("accounts.company_leader")} name="leader">
+            <Select name="leader" required value={leaderId} onChange={(event) => setLeaderId(event.target.value)}
+              placeholder={leaders.length ? t("common.choose") : t("accounts.no_leader")} options={leaders} />
+          </Field>
+        )}
+        <Field label={t("accounts.role")} name="role">
+          <Select name="role" value={role} onChange={(event) => setRole(event.target.value)} options={roleOptions} />
         </Field>
         <Field label={t("field.position")} name="position"><Input name="position" defaultValue={e.position} /></Field>
         <Field label={t("field.hire_date")} name="hire_date"><Input name="hire_date" type="date" required defaultValue={e.hire_date || today} /></Field>
-        <Field label={t("field.birth_date")} name="birth_date"><Input name="birth_date" type="date" max={today} defaultValue={e.birth_date || ""} /></Field>
-        <Field label={t("field.address")} name="address" full><Textarea name="address" rows={2} defaultValue={e.address} /></Field>
-        <Field label={t("field.skills")} name="skills" full hint={t("employees.skills_hint")}><Input name="skills" defaultValue={e.skills} /></Field>
-        {!editing && (
-          <label className="check full"><input type="checkbox" name="create_account" defaultChecked /> {t("employees.create_account")}</label>
-        )}
+        <Field label={t("field.birth_date")} name="birth_date" full><Input name="birth_date" type="date" max={today} defaultValue={e.birth_date || ""} /></Field>
+        <Field label={t("field.address")} name="address" full><Input name="address" defaultValue={e.address} /></Field>
+        <Field label={t("field.skills")} name="skills" full hint={t("employees.skills_hint")}><Textarea name="skills" rows={2} defaultValue={e.skills} /></Field>
       </div>
     </FormModal>
   );
@@ -93,10 +120,10 @@ export default function Employees() {
         <Async q={list}>
           {(rows) => rows.length ? (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table compact employees-table">
                 <thead><tr>
-                  <th>{t("field.employee")}</th><th>{t("field.service")}</th><th className="hide-sm">{t("field.position")}</th>
-                  <th className="hide-sm">{t("field.contract")}</th><th className="hide-sm">{t("field.hire_date")}</th><th>{t("field.state")}</th>
+                  <th>{t("field.employee")}</th><th>{t("field.service")}</th><th className="hide-sm center">{t("field.position")}</th>
+                  <th className="hide-sm center">{t("field.contract")}</th><th className="hide-sm right nowrap">{t("field.hire_date")}</th><th className="center">{t("field.state")}</th>
                 </tr></thead>
                 <tbody>
                   {rows.map((e) => (
@@ -104,10 +131,10 @@ export default function Employees() {
                       onKeyDown={(ev) => { if (ev.key === "Enter") navigate(`/hr/employees/${e.id}`); }}>
                       <td><Person first={e.first_name} last={e.last_name} sub={e.email} /></td>
                       <td>{e.service_name}</td>
-                      <td className="hide-sm">{e.position || "—"}</td>
-                      <td className="hide-sm">{e.contract ? <span className="badge blue">{t("contract." + e.contract.type)}</span> : <span className="badge">{t("employees.no_contract")}</span>}</td>
-                      <td className="hide-sm nowrap">{i.date(e.hire_date)}</td>
-                      <td><StatusBadge group="emp" value={e.state} /></td>
+                      <td className="hide-sm center">{e.position || "—"}</td>
+                      <td className="hide-sm center">{e.contract ? <span className="badge blue">{t("contract." + e.contract.type)}</span> : <span className="badge">{t("employees.no_contract")}</span>}</td>
+                      <td className="hide-sm right nowrap">{i.date(e.hire_date)}</td>
+                      <td className="center"><StatusBadge group="emp" value={e.state} /></td>
                     </tr>
                   ))}
                 </tbody>

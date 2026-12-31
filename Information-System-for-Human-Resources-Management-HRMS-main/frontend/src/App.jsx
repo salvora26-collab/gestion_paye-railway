@@ -28,6 +28,7 @@ const Dashboard = lazy(() => import("./pages/hr/Dashboard.jsx"));
 function RequireAuth() {
   const { user } = useAuth();
   const loc = useLocation();
+  if (user === undefined) return null; // chargement en cours
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (user.must_change_password && loc.pathname !== "/password") return <Navigate to="/password" replace />;
   return <AppShell />;
@@ -36,6 +37,7 @@ function RequireAuth() {
 function RequirePersonnelPortal() {
   const { user } = useAuth();
   const loc = useLocation();
+  if (user === undefined) return null;
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (user.must_change_password) return <Navigate to="/password" replace />;
   if (user.role_code !== "company_admin") return <Navigate to={homeFor(user)} replace />;
@@ -43,12 +45,35 @@ function RequirePersonnelPortal() {
 }
 
 function RequireHR() {
-  const { isHR } = useAuth();
+  const { user, isHR } = useAuth();
+  if (user === undefined) return null;
   return isHR ? <Outlet /> : <Navigate to="/me" replace />;
+}
+
+function RequirePayroll() {
+  const { user, isPayrollManager, isSuperAdmin, isCompanyAdmin } = useAuth();
+  if (user === undefined) return null;
+  if (isSuperAdmin || isPayrollManager || isCompanyAdmin) return <Outlet />;
+  return <Navigate to="/me" replace />;
+}
+
+function RequireCompanyAdmin() {
+  const { user, isCompanyAdmin, isSuperAdmin } = useAuth();
+  if (user === undefined) return null;
+  if (isSuperAdmin || isCompanyAdmin) return <Outlet />;
+  return <Navigate to="/me" replace />;
+}
+
+function RequireSuperAdmin() {
+  const { user, isSuperAdmin } = useAuth();
+  if (user === undefined) return null;
+  if (isSuperAdmin) return <Outlet />;
+  return <Navigate to="/me" replace />;
 }
 
 function RequireEmployee() {
   const { user } = useAuth();
+  if (user === undefined) return null;
   return user.employee ? <Outlet /> : <Navigate to={homeFor(user)} replace />;
 }
 
@@ -73,9 +98,13 @@ function Root() {
           <Route path="contracts" element={<Contracts />} />
           <Route path="leaves" element={<Leaves />} />
           <Route path="attendance" element={<Attendance />} />
-          <Route path="payroll" element={<Payroll />} />
+          <Route path="payroll" element={<RequirePayroll />}>
+            <Route index element={<Payroll />} />
+          </Route>
           <Route path="recruitment" element={<Recruitment />} />
-          <Route path="accounts" element={<Accounts />} />
+          <Route path="accounts" element={<RequireCompanyAdmin />}>
+            <Route index element={<Accounts />} />
+          </Route>
         </Route>
         <Route path="/me" element={<RequireEmployee />}>
           <Route index element={<MyHome />} />

@@ -9,14 +9,13 @@ import { Async, Empty, Field, FormModal, Input, PasswordReveal, Person, Select, 
 const ORDINARY_ROLES = [
   ["hr_manager", "accounts.role_hr"],
   ["payroll_manager", "accounts.role_payroll"],
-  ["manager", "accounts.role_manager"],
-  ["employee", "accounts.role_employee"],
 ];
 
 const ROLE_LABELS = [
   ...ORDINARY_ROLES,
   ["company_admin", "accounts.role_company_admin"],
   ["super_admin", "accounts.role_super_admin"],
+  ["", "accounts.role_employee"],
 ];
 
 function AccountForm({ onClose, onSaved, isSuperAdmin, companyId }) {
@@ -44,7 +43,7 @@ function AccountForm({ onClose, onSaved, isSuperAdmin, companyId }) {
             const company = rows.find((row) => String(row.id) === selectedCompany);
             const leaderOptions = (company?.leaders || [])
               .filter((leader) => leader.login_user_id && leader.login_user_active)
-              .map((leader) => [String(leader.id), `${leader.first_name} ${leader.last_name}`]);
+              .map((leader) => [String(leader.id), leader.display_name || `${leader.first_name} ${leader.last_name}`]);
             return (
               <>
                 <Field label={t("accounts.company")} name="company" full>

@@ -1,5 +1,7 @@
+from django.apps import apps
 from django.contrib.auth.models import AbstractUser, UserManager
-from django.core.validators import RegexValidator
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 
 
@@ -26,6 +28,10 @@ class Company(models.Model):
     activity_sector = models.CharField("secteur d'activité", max_length=100, blank=True)
     official_description = models.TextField("description officielle", blank=True)
     nationality = models.CharField("nationalité", max_length=100, blank=True)
+    monthly_working_days = models.PositiveSmallIntegerField(
+        "Nombre de jours de travail de référence par mois",
+        validators=[MinValueValidator(1), MaxValueValidator(31)],
+    )
 
     # Informations administratives
     tax_identification_number = models.CharField(
@@ -38,17 +44,23 @@ class Company(models.Model):
 
     # Localisation
     country = models.CharField("pays", max_length=100, blank=True)
-    city = models.CharField("ville", max_length=100, blank=True)
-    district = models.CharField("quartier", max_length=100, blank=True)
+    localisation = models.CharField("localisation", max_length=100, blank=True)
     postal_box = models.CharField("boîte postale", max_length=20, blank=True)
 
     # Présence numérique
     website = models.URLField("site Internet", blank=True)
     logo = models.ImageField("logo", upload_to="company_logos/", blank=True, null=True)
 
-    # Direction
-    director_first_name = models.CharField("prénom du dirigeant", max_length=100, blank=True)
-    director_last_name = models.CharField("nom du dirigeant", max_length=100, blank=True)
+    # Dirigeant (sélectionné parmi les dirigeants existants)
+    director = models.ForeignKey(
+        "CompanyLeader",
+        null=False,
+        blank=False,
+        on_delete=models.PROTECT,
+        related_name="directed_companies",
+        verbose_name="dirigeant",
+        help_text="Sélectionnez un dirigeant existant dans la liste.",
+    )
 
     # Gestion
     is_active = models.BooleanField("active", default=True)
@@ -59,34 +71,69 @@ class Company(models.Model):
         verbose_name = "entreprise"
         verbose_name_plural = "entreprises"
 
+    def clean(self):
+        if not self.director_id:
+            return
+        director = self.director
+        if not director.user_id and not director.name.strip():
+            raise ValidationError({"director": "Le dirigeant doit avoir un nom ou un compte utilisateur."})
+        if director.company_id not in (None, self.pk):
+            raise ValidationError({"director": "Le dirigeant doit appartenir à cette entreprise."})
+        if director.user_id:
+            if director.user.role != "company_admin" or not director.user.is_active:
+                raise ValidationError({"director": "Le compte du dirigeant doit être un administrateur actif."})
+            if director.user.company_id not in (None, self.pk):
+                raise ValidationError({"director": "Le compte du dirigeant doit appartenir à cette entreprise."})
+
     def __str__(self):
         return self.legal_name or self.acronym or f"Entreprise #{self.pk}"
 
 
-class CompanyLeader(models.Model):
-    """Fiche de dirigeant liée à un compte Manager d'entreprise."""
 
-    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="leaders")
+
+
+
+class CompanyLeader(models.Model):
+    """Fiche de dirigeant liée à un compte utilisateur de l'entreprise."""
+
+    company = models.ForeignKey(
+        Company,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="leaders",
+    )
     user = models.OneToOneField(
         "User",
         null=True,
         blank=True,
-        on_delete=models.PROTECT,
+        on_delete=models.SET_NULL,
         related_name="company_leader_profile",
-        verbose_name="compte de connexion",
+        verbose_name="compte email du propriétaire (connexion)",
     )
-    first_name = models.CharField("prénom", max_length=100)
-    last_name = models.CharField("nom", max_length=100)
+    name = models.CharField("nom complet", max_length=200, blank=True)
     position = models.CharField("fonction", max_length=100, blank=True)
     created_at = models.DateTimeField("enregistré le", auto_now_add=True)
 
     class Meta:
-        ordering = ["last_name", "first_name"]
         verbose_name = "Dirigeant entreprise"
         verbose_name_plural = "Dirigeant entreprise"
 
+    def clean(self):
+        if self.user_id:
+            if not self.company_id:
+                raise ValidationError({"company": "Un dirigeant lié à un compte doit appartenir à une entreprise."})
+            if self.user.company_id != self.company_id:
+                raise ValidationError({"user": "Le compte du dirigeant et sa fiche doivent appartenir à la même entreprise."})
+            if self.user.role != User.Role.COMPANY_ADMIN or not self.user.is_active:
+                raise ValidationError({"user": "Le dirigeant doit avoir un compte administrateur actif."})
+        elif not self.name.strip():
+            raise ValidationError({"name": "Le nom du dirigeant est obligatoire sans compte utilisateur."})
+
     def __str__(self):
-        return f"{self.first_name} {self.last_name}"
+        if self.user_id:
+            return self.user.get_full_name().strip() or self.name or self.user.email
+        return self.name or f"Dirigeant #{self.pk or 'nouveau'}"
 
 
 class HRMSUserManager(UserManager):
@@ -104,24 +151,18 @@ class User(AbstractUser):
     class Role(models.TextChoices):
         SUPER_ADMIN = "super_admin", "Superadministrateur"
         COMPANY_ADMIN = "company_admin", "Administrateur d'entreprise"
-        HR_MANAGER = "hr_manager", "Responsable RH"
-        PAYROLL_MANAGER = "payroll_manager", "Responsable paie et comptabilité"
+        HR_MANAGER = "hr_manager", "Responsable Capital Humain (RH)"
+        PAYROLL_MANAGER = "payroll_manager", "Responsable Paie et Conformité"
         MANAGER = "manager", "Responsable de département"
         EMPLOYEE = "employee", "Employé"
 
-    # Rôles qu'un gestionnaire d'entreprise (COMPANY_ADMIN, "manager") est
-    # autorisé à créer lui-même. Liste courte et explicite pour garder
-    # l'interface de création simple : comptable, RH, utilisateur, manageur.
-    # Facilement reconfigurable en surchargeant cet attribut de classe.
-    MANAGER_CREATABLE_ROLES = (
-        Role.HR_MANAGER,      # Responsable RH
-        Role.PAYROLL_MANAGER, # Responsable paie et comptabilité (comptable)
-        Role.MANAGER,         # Responsable de département (manageur)
-        Role.EMPLOYEE,        # Utilisateur
+    COMPANY_ADMIN_CREATABLE_ROLES = (
+        Role.HR_MANAGER,
+        Role.PAYROLL_MANAGER,
     )
 
     email = models.EmailField(unique=True)
-    role = models.CharField(max_length=20, choices=Role.choices, default=Role.EMPLOYEE)
+    role = models.CharField(max_length=20, choices=Role.choices, blank=True, default="")
     company = models.ForeignKey(
         Company,
         null=True,
@@ -130,8 +171,6 @@ class User(AbstractUser):
         related_name="users",
         verbose_name="entreprise",
     )
-    employee = models.OneToOneField("hr.Employee", null=True, blank=True, on_delete=models.SET_NULL,
-                                    related_name="user")
     company_leader = models.ForeignKey(
         CompanyLeader,
         null=True,
@@ -160,14 +199,6 @@ class User(AbstractUser):
         return self.role == self.Role.PAYROLL_MANAGER
 
     @property
-    def is_manager(self) -> bool:
-        return self.role == self.Role.MANAGER
-
-    @property
-    def is_employee_role(self) -> bool:
-        return self.role == self.Role.EMPLOYEE
-
-    @property
     def company_leader_profile_id(self):
         try:
             return self.company_leader_profile.pk
@@ -184,8 +215,12 @@ class User(AbstractUser):
 
     @property
     def ordinary_roles(self):
-        """Rôles qu'un COMPANY_ADMIN est autorisé à créer (MANAGER_CREATABLE_ROLES)."""
-        return self.MANAGER_CREATABLE_ROLES
+        """Rôles qu'un COMPANY_ADMIN est autorisé à créer."""
+        return self.COMPANY_ADMIN_CREATABLE_ROLES
+
+    @property
+    def has_employee_profile(self) -> bool:
+        return hasattr(self, "employee_profile")
 
     def can_manage_user(self, other: "User") -> bool:
         """Règle d'élévation de privilèges : un compte ne gère que ses pairs de sa propre entreprise."""
@@ -207,6 +242,17 @@ class User(AbstractUser):
             and other.company_id == self.company_id
             and other.pk != self.pk
         )
+
+    def save(self, *args, **kwargs):
+        self.email = (self.email or "").strip().lower()
+        self.username = self.email
+        update_fields = kwargs.get("update_fields")
+        if update_fields:
+            kwargs["update_fields"] = set(update_fields) | {"email", "username"}
+        super().save(*args, **kwargs)
+        if self.pk and (update_fields is None or "role" in update_fields):
+            EmployeeProfile = apps.get_model("hr", "EmployeeProfile")
+            EmployeeProfile.objects.filter(user_id=self.pk).exclude(role=self.role).update(role=self.role)
 
     def __str__(self):
         return self.email or self.username

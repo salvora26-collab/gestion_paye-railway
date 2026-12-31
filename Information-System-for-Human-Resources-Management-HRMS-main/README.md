@@ -20,11 +20,11 @@ Originally a university project (2025, see [credits](#credits)), rebuilt as a **
 | **Contracts** | Permanent (CDI), fixed-term (CDD), internship, temporary; **one active contract at a time** (overlaps refused); end-of-contract alerts; archiving |
 | **Leave** | Annual, sick, maternity, paternity, unpaid; balance computed from the hire date; overlap checks; HR approval or rejection with a comment; the balance is deducted exactly once |
 | **Attendance** | Employees clock in and out; HR daily sheet (present / absent / on leave / not clocked), manual corrections |
-| **Payroll** | Monthly payslips generated from contracts: pro rata, absences, unpaid leave, bonus, salary advance (*MASSROUF*), social security; draft → validated; printable payslip (print / save as PDF) |
+| **Payroll** | Monthly payslips generated from contracts: pro rata, absences, unpaid leave, bonus, salary advances, social security; draft → validated; printable payslip (print / save as PDF) |
 | **Recruitment** | Public careers page, online applications with a PDF CV, application tracking and interviews, **hire in one click** (employee record + contract + login) |
 | **Dashboard** | Headcount by department, hires over 12 months, pending leave with quick approval, contracts ending soon, today's attendance, last payroll |
 | **Employee space** | Profile and contact details, clock in/out, leave requests and balance, monthly attendance calendar, validated payslips |
-| **Security** | Platform superuser, company manager, HR, accounting, department manager and employee roles; session authentication with CSRF protection; temporary passwords that must be changed |
+| **Security** | Four operational roles: platform administrator, company account administrator, Human Capital Manager and Payroll & Compliance Manager; every employee profile is linked to a user account, company and director |
 
 <table>
 <tr>
@@ -49,7 +49,7 @@ Originally a university project (2025, see [credits](#credits)), rebuilt as a **
 
 ## Business rules
 
-The rules of section 2.1.2 of the project report live in one module, [`backend/hr/rules.py`](backend/hr/rules.py), used by the API, the admin, the demo data and the tests. Defaults follow Algerian practice and are set in `HR_RULES` ([`backend/config/settings.py`](backend/config/settings.py)).
+The business rules live in one module, [`backend/hr/rules.py`](backend/hr/rules.py), used by the API, the admin, the demo data and the tests. Their configurable defaults are set in `HR_RULES` ([`backend/config/settings.py`](backend/config/settings.py)).
 
 | Rule | Default |
 |---|---|
@@ -58,8 +58,10 @@ The rules of section 2.1.2 of the project report live in one module, [`backend/h
 | Leave requests | No overlap with another pending or approved leave; sick leave needs a reason or certificate reference; maternity ≤ 98 calendar days; paternity ≤ 3 working days; an annual leave cannot span two years or exceed the available balance |
 | Approval | Only HR approves or rejects; a request is processed once (the balance cannot be deducted twice) |
 | Contracts | An employee's contracts may not overlap; CDD, internships and temporary contracts need an end date |
-| Payroll | base = monthly salary × days covered by the contract / days in the month; absences and unpaid leave = monthly salary / 30 per day; gross = base + bonus − absences; social security (CNAS) = 9 % of gross; net = gross − social security − advance |
-| Currency, time zone | DZD, Africa/Algiers |
+| Payroll | base = contract monthly salary; absences and unpaid leave = monthly salary / the company's monthly reference working days; gross = base + bonus − absences; social security contribution = 9 % of gross; net = gross − contribution − advance |
+| Currency, time zone | XAF (FCFA), Africa/Douala |
+
+These are the application's retained settings, not a statement of compliance with Cameroonian labor law; they should be reviewed separately by a qualified local expert.
 
 Rule violations return a stable error code (`leave_overlap`, `insufficient_balance`, `contract_overlap`…) that the interface translates.
 
@@ -128,12 +130,14 @@ Open http://localhost:5173 (Vite forwards `/api` to Django on port 8000). To ser
 
 `seed_demo` creates a fictional company (7 departments, 28 employees, contracts, leave, 45 days of attendance, two months of validated payroll, job offers and applications), with dates relative to today. Demo logins, for local use only:
 
-| Role | Email | Password |
+| Profile | Email | Password |
 |---|---|---|
-| HR | `hr@demo.dz` | `demo1234` |
-| Employee | `employe@demo.dz` | `demo1234` |
+| Human Capital Manager | `hr@demo.cm` | `demo1234` |
+| Employee portal | `employe@demo.cm` | `demo1234` |
 
-`python manage.py seed_demo --reset` starts over. Create the platform superuser with `python manage.py createsuperuser`. A superuser manages companies and creates company-manager accounts; each company manager creates accounting, HR, employee and department-manager accounts for their own company. A company leader is linked to a company-manager account in Django Admin and can deactivate only the company managers assigned to that leader.
+`python manage.py seed_demo --reset` starts over. Create the platform administrator with `python manage.py createsuperuser`. A platform administrator manages companies and creates company-account administrators; each company-account administrator creates Human Capital and Payroll & Compliance accounts for their company. Employee profiles are created from HR and automatically receive a user account linked to the company's director. A director is linked to a company-account administrator in Django Admin.
+
+The employee-profile migration preserves existing HR history and backfills missing employee accounts. If it reports unsupported legacy roles or an ambiguous company director, resolve those records before rerunning `python manage.py migrate`.
 
 ## Tests
 
@@ -194,10 +198,14 @@ Application web de gestion des ressources humaines : employés et services, cont
 
 Projet universitaire de 2025 (M. T. Chadouli, Y. A. Dache, I. E. Boumaza, encadré par M. Rachid Boudour), refondu en **API Django REST Framework + React** :
 
-- les règles de gestion du rapport sont implémentées et testées (`backend/hr/rules.py`) : week-end vendredi-samedi, 2,5 jours de congé par mois travaillé, un seul contrat actif, validation des congés par les RH, paie avec retenues d'absence (salaire / 30), CNAS 9 % et avance (MASSROUF) ;
+- les règles de gestion sont implémentées et testées (`backend/hr/rules.py`) : week-end vendredi-samedi, 2,5 jours de congé par mois travaillé, un seul contrat actif, validation des congés par les RH, paie avec retenues d'absence calculées selon le nombre mensuel de jours de référence défini par entreprise, cotisation sociale configurée et avances sur salaire ;
 - la version 2025 ne fonctionnait pas au-delà de la page d'accueil (la vue `Employe` masquait le modèle `Employe`) et déduisait le solde de congé à chaque enregistrement ; elle est conservée dans `legacy/` ;
 - le dépôt a été nettoyé : environnement virtuel, base de données et clé secrète retirés (ils restent dans l'historique Git ; l'ancienne clé ne doit plus servir).
 
-Lancer en local : voir [Run it locally](#run-it-locally) (commandes Windows incluses), puis se connecter avec `hr@demo.dz` / `demo1234` (RH) ou `employe@demo.dz` / `demo1234` (employé).
+Ces paramètres sont ceux conservés par l'application et ne constituent pas une attestation de conformité au droit du travail camerounais ; ils doivent être validés séparément par un spécialiste local.
 
-Le superutilisateur de la plateforme se crée avec `python manage.py createsuperuser`. Il gère les entreprises et crée leurs comptes manager ; seul chaque manager peut créer des comptes comptables, RH, utilisateurs et managers de département dans son entreprise. Une fiche dirigeant créée dans Django Admin est liée à un compte manager ; le dirigeant peut désactiver les managers qui lui sont rattachés.
+Lancer en local : voir [Run it locally](#run-it-locally) (commandes Windows incluses), puis se connecter avec `hr@demo.cm` / `demo1234` (RH) ou `employe@demo.cm` / `demo1234` (employé).
+
+Les quatre rôles sont : administrateur de la plateforme (`super_admin`), administrateur de compte entreprise (`company_admin`), responsable Capital Humain (`hr_manager`) et responsable Paie et Conformité (`payroll_manager`). Un employé possède un compte utilisateur et une fiche de profil liée à son entreprise et à son dirigeant.
+
+Le superutilisateur de la plateforme se crée avec `python manage.py createsuperuser`. Il gère les entreprises et crée leurs comptes administrateur ; chaque administrateur d'entreprise peut créer des comptes RH et Paie. La création d'une fiche employé depuis l'espace RH crée automatiquement son compte et le rattache à un dirigeant de l'entreprise.

@@ -116,25 +116,25 @@ export default function Payroll() {
                 {rows.length > 0 && <div className="card-body" style={{ paddingBottom: 0 }}><Notice>{t("payroll.rule")}</Notice></div>}
                 {rows.length ? (
                   <div className="table-wrap" style={{ marginTop: 12 }}>
-                    <table className="table compact">
+                    <table className="table compact payroll-table">
                       <thead><tr>
-                        <th>{t("field.employee")}</th><th className="right hide-md">{t("slip.base_salary")}</th><th className="right">{t("slip.bonus")}</th>
-                        <th className="right">{t("slip.absences")}</th><th className="right">{t("slip.gross")}</th><th className="right hide-lg">{t("slip.social_short")}</th>
-                        <th className="right" title={t("slip.advance")}>{t("slip.advance_short")}</th><th className="right">{t("slip.net")}</th><th>{t("field.status")}</th><th />
+                        <th>{t("field.employee")}</th><th className="center hide-md">{t("slip.base_salary")}</th><th className="center">{t("slip.bonus")}</th>
+                        <th className="center">{t("slip.absences")}</th><th className="center hide-lg">{t("slip.social_short")}</th><th className="center" title={t("slip.advance")}>{t("slip.advance_short")}</th>
+                        <th className="center">{t("slip.gross")}</th><th className="center">{t("slip.net")}</th><th className="center">{t("field.status")}</th><th className="center" />
                       </tr></thead>
                       <tbody>
                         {rows.map((p) => (
                           <tr key={p.id}>
                             <td><Person name={p.employee_name} sub={`${t("contract." + p.contract_type)}${p.prorata_days < 28 ? " · " + t("payroll.prorata", { n: p.prorata_days }) : ""}`} /></td>
-                            <td className="num hide-md">{i.amount(p.base_salary)}</td>
-                            <td className="num"><AmountCell key={p.id + p.status + p.bonus} p={p} field="bonus" onSaved={replace} /></td>
-                            <td className="num">{p.absence_days + p.unpaid_leave_days ? <span title={t("slip.absences_detail", { a: p.absence_days, u: p.unpaid_leave_days })}>−{i.amount(p.absence_deduction)}</span> : "—"}</td>
-                            <td className="num">{i.amount(p.gross)}</td>
-                            <td className="num hide-lg">−{i.amount(p.social_security)}</td>
-                            <td className="num"><AmountCell key={p.id + p.status + p.advance} p={p} field="advance" onSaved={replace} /></td>
-                            <td className="num"><b>{i.amount(p.net)}</b></td>
-                            <td><StatusBadge group="pstatus" value={p.status} /></td>
-                            <td>
+                            <td className="center hide-md">{i.amount(p.base_salary)}</td>
+                            <td className="center"><AmountCell key={p.id + p.status + p.bonus} p={p} field="bonus" onSaved={replace} /></td>
+                            <td className="center">{p.absence_days + p.unpaid_leave_days ? <span title={t("slip.absences_detail", { a: p.absence_days, u: p.unpaid_leave_days })}>−{i.amount(p.absence_deduction)}</span> : "—"}</td>
+                            <td className="center hide-lg">−{i.amount(p.social_security)}</td>
+                            <td className="center"><AmountCell key={p.id + p.status + p.advance} p={p} field="advance" onSaved={replace} /></td>
+                            <td className="center">{i.amount(p.gross)}</td>
+                            <td className="center"><b>{i.amount(p.net)}</b></td>
+                            <td className="center"><StatusBadge group="pstatus" value={p.status} /></td>
+                            <td className="center">
                               <div className="actions">
                                 <button className="btn ghost sm icon" title={t("payroll.view")} aria-label={t("payroll.view")} onClick={() => setViewing(p)}><Eye size={15} /></button>
                                 {p.status === "draft" && <button className="btn success sm icon" title={t("payroll.validate")} aria-label={t("payroll.validate")} onClick={() => validateOne(p)}><BadgeCheck size={15} /></button>}

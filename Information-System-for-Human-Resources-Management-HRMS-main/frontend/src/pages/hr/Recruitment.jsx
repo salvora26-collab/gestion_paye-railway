@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Briefcase, CalendarDays, ExternalLink, FileText, Inbox, MapPin, Pencil, Plus, UserCheck, Users } from "lucide-react";
 import { api } from "../../api.js";
@@ -89,11 +89,23 @@ function Offers({ onShowApplications }) {
 
 function HireForm({ app, onClose, onDone }) {
   const { t } = useI18n();
-  const { today } = useAuth();
+  const { today, isSuperAdmin } = useAuth();
   const services = useApi(() => api.get("/services/"));
+  const companies = useApi(() => api.get(isSuperAdmin ? "/companies/" : "/companies/me/"));
   const offer = useApi(() => api.get(`/jobs/${app.offer}/`));
   const [type, setType] = useState(null);
+  const [serviceId, setServiceId] = useState("");
+  const [leaderId, setLeaderId] = useState("");
+  useEffect(() => {
+    if (!serviceId && offer.data?.service) setServiceId(String(offer.data.service));
+  }, [offer.data, serviceId]);
   const ctype = type || (offer.data && offer.data.contract_type) || "CDI";
+  const service = (services.data || []).find((row) => String(row.id) === serviceId);
+  const companyRows = Array.isArray(companies.data) ? companies.data : companies.data ? [companies.data] : [];
+  const company = companyRows.find((row) => String(row.id) === String(service?.company_id));
+  const leaders = (company?.leaders || [])
+    .filter((leader) => leader.login_user_id && leader.login_user_active)
+    .map((leader) => [leader.id, leader.display_name || `${leader.first_name} ${leader.last_name}`]);
   if (!offer.data) return null;
   return (
     <FormModal title={t("rec.hire_title", { name: `${app.first_name} ${app.last_name}` })} submitLabel={t("rec.hire")} onClose={onClose}
@@ -101,7 +113,14 @@ function HireForm({ app, onClose, onDone }) {
       <Notice>{t("rec.hire_text")}</Notice>
       <div className="form-grid">
         <Field label={t("field.service")} name="service">
-          <Select name="service" required defaultValue={offer.data.service || ""} placeholder={t("common.choose")} options={(services.data || []).map((s) => [s.id, s.name])} />
+          <Select name="service" required value={serviceId} onChange={(event) => {
+            setServiceId(event.target.value);
+            setLeaderId("");
+          }} placeholder={t("common.choose")} options={(services.data || []).map((s) => [s.id, s.name])} />
+        </Field>
+        <Field label={t("accounts.company_leader")} name="leader">
+          <Select name="leader" required value={leaderId} onChange={(event) => setLeaderId(event.target.value)}
+            placeholder={leaders.length ? t("common.choose") : t("accounts.no_leader")} options={leaders} />
         </Field>
         <Field label={t("field.start_date")} name="start_date"><Input name="start_date" type="date" required defaultValue={addDays(today, 14)} /></Field>
         <Field label={t("field.contract")} name="contract_type">

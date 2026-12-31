@@ -36,16 +36,6 @@ class IsPayrollManager(BasePermission):
         return bool(request.user and request.user.is_authenticated and request.user.is_payroll_manager)
 
 
-class IsManager(BasePermission):
-    def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated and request.user.is_manager)
-
-
-class IsEmployee(BasePermission):
-    def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated and request.user.is_employee_role)
-
-
 class CanManageHR(BasePermission):
     """Write access: super/tenant admins and HR managers. All mutations are tenant filtered."""
 
@@ -60,8 +50,6 @@ class CanManageHR(BasePermission):
                 user.is_company_admin
                 or user.is_hr_manager
                 or user.is_payroll_manager
-                or user.is_manager
-                or user.is_employee_role
             )
         return bool(
             user.is_company_admin

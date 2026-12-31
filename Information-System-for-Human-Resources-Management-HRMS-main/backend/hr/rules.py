@@ -1,8 +1,9 @@
-"""Business rules of the HRMS (section 2.1.2 of the 2025 report), in one place.
+"""Règles de gestion du HRMS (section 2.1.2 du rapport 2025), en un seul endroit.
 
-Every function here is plain Python on the models, so it is used by the API, the admin,
-the demo seeding and the tests alike. Rule violations raise RuleError with a stable code
-that the frontend translates.
+Chaque fonction est du Python pur manipulant les modèles, elle est donc utilisée
+par l'API, l'administration, le seeding de démonstration et les tests de la même
+façon. Les violations de règles lèvent une RuleError avec un code stable que le
+frontend traduit.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from .models import Attendance, Contract, Employee, Leave, Payslip
+from .models import Attendance, Contract, EmployeeProfile, Leave, Payslip
 
 CENT = Decimal("0.01")
 
@@ -36,13 +37,13 @@ def money(x) -> Decimal:
     return Decimal(x).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-# ------------------------------------------------------------------------------- calendar
+# ------------------------------------------------------------------------------- calendrier
 def is_working_day(d: date) -> bool:
     return d.weekday() not in R("WEEKEND")
 
 
 def working_days(start: date, end: date) -> int:
-    """Working days between start and end, both included (Friday and Saturday off by default)."""
+    """Jours ouvrés entre start et end, inclus (vendredi et samedi chômés par défaut)."""
     if end < start:
         return 0
     return sum(1 for i in range((end - start).days + 1) if is_working_day(start + timedelta(days=i)))
@@ -54,26 +55,26 @@ def month_bounds(period: date) -> tuple[date, date]:
 
 
 def overlap(a1: date, a2: date | None, b1: date, b2: date | None) -> bool:
-    """Do the date ranges [a1, a2] and [b1, b2] intersect? None means open-ended."""
+    """Les plages de dates [a1, a2] et [b1, b2] se chevauchent-elles ? None signifie sans date de fin."""
     return (a2 is None or b1 <= a2) and (b2 is None or a1 <= b2)
 
 
-# ------------------------------------------------------------------------------- employees
-def employee_state(emp: Employee, on: date | None = None) -> str:
-    """'inactive', 'on_leave' (an approved leave covers the day) or 'active'."""
+# ------------------------------------------------------------------------------- employés
+def employee_state(emp: EmployeeProfile, on: date | None = None) -> str:
+    """'inactive', 'on_leave' (un congé approuvé couvre le jour) ou 'active'."""
     on = on or timezone.localdate()
-    if emp.status == Employee.Status.INACTIVE:
+    if emp.status == EmployeeProfile.Status.INACTIVE:
         return "inactive"
     if emp.leaves.filter(status=Leave.Status.APPROVED, start_date__lte=on, end_date__gte=on).exists():
         return "on_leave"
     return "active"
 
 
-# ------------------------------------------------------------------------------- contracts
+# ------------------------------------------------------------------------------- contrats
 def validate_contract(c: Contract) -> None:
-    """One active contract at a time: an employee's contracts may not overlap."""
+    """Un seul contrat actif à la fois : les contrats d'un employé ne peuvent pas se chevaucher."""
     if c.type == Contract.Type.CDI:
-        pass                                   # a CDI may get an end date when it is terminated
+        pass                                   # un CDI peut avoir une date de fin en cas de rupture
     elif c.end_date is None:
         raise RuleError("contract_end_required", "A fixed-term contract, internship or temporary contract needs an end date.", "end_date")
     if c.end_date and c.end_date < c.start_date:
@@ -85,15 +86,15 @@ def validate_contract(c: Contract) -> None:
                             other=f"{o.type} {o.start_date}" + (f" → {o.end_date}" if o.end_date else ""))
 
 
-def active_contract(emp: Employee, on: date | None = None) -> Contract | None:
+def active_contract(emp: EmployeeProfile, on: date | None = None) -> Contract | None:
     on = on or timezone.localdate()
     return (emp.contracts.filter(archived=False, start_date__lte=on).filter(Q(end_date__isnull=True) | Q(end_date__gte=on))
             .order_by("-start_date").first())
 
 
-# ------------------------------------------------------------------------------- leave
+# ------------------------------------------------------------------------------- congés
 def months_worked(start: date, end: date) -> int:
-    """Completed months between start and end (hired on 15 March: one month on 15 April)."""
+    """Mois complets entre start et end (embauché le 15 mars : un mois le 15 avril)."""
     if end < start:
         return 0
     months = (end.year - start.year) * 12 + (end.month - start.month)
@@ -118,16 +119,16 @@ class Balance:
                 "pending": self.pending, "available": float(self.available)}
 
 
-def leave_balance(emp: Employee, year: int | None = None, today: date | None = None, exclude: Leave | None = None) -> Balance:
-    """Annual leave accrues at 2.5 days per completed month worked in the year (30 days a year),
-    counted from the hire date. Approved annual leave is taken; pending requests are reserved."""
+def leave_balance(emp: EmployeeProfile, year: int | None = None, today: date | None = None, exclude: Leave | None = None) -> Balance:
+    """Le congé annuel s'acquiert à raison de 2,5 jours par mois complet travaillé dans l'année (30 jours par an),
+    à compter de la date d'embauche. Le congé annuel approuvé est pris ; les demandes en attente sont réservées."""
     today = today or timezone.localdate()
     year = year or today.year
     start = max(emp.hire_date, date(year, 1, 1))
     if year > today.year:
-        end = date(year, 12, 31)                    # future year: full annual entitlement
+        end = date(year, 12, 31)                    # année future : droit annuel complet
     else:
-        end = min(today, date(year + 1, 1, 1))      # a full past year counts 12 months
+        end = min(today, date(year + 1, 1, 1))      # une année complète passée compte 12 mois
     accrued = Decimal(R("ANNUAL_LEAVE_DAYS_PER_MONTH")) * months_worked(start, end) if start <= end else Decimal(0)
     entitlement = min(accrued, Decimal(R("ANNUAL_LEAVE_MAX")))
     qs = emp.leaves.filter(type=Leave.Type.ANNUAL, start_date__year=year)
@@ -139,12 +140,12 @@ def leave_balance(emp: Employee, year: int | None = None, today: date | None = N
 
 
 def validate_leave(lv: Leave, by_employee: bool = False) -> None:
-    """Checks a leave request and fills lv.days (working days). Raises RuleError."""
+    """Vérifie une demande de congé et remplit lv.days (jours ouvrés). Lève RuleError."""
     if lv.end_date < lv.start_date:
         raise RuleError("end_before_start", "The end date is before the start date.", "end_date")
     if by_employee and lv.start_date < timezone.localdate():
         raise RuleError("leave_in_past", "A leave request cannot start in the past.", "start_date")
-    if lv.employee.status != Employee.Status.ACTIVE:
+    if lv.employee.status != EmployeeProfile.Status.ACTIVE:
         raise RuleError("employee_inactive", "This employee is no longer active.")
     lv.days = working_days(lv.start_date, lv.end_date)
     clash = (Leave.objects.filter(employee=lv.employee, status__in=[Leave.Status.PENDING, Leave.Status.APPROVED])
@@ -172,12 +173,12 @@ def validate_leave(lv: Leave, by_employee: bool = False) -> None:
 
 @transaction.atomic
 def decide_leave(lv: Leave, approve: bool, user, comment: str = "") -> Leave:
-    """Approve or reject a pending request, exactly once (the balance cannot be deducted twice)."""
+    """Approuver ou rejeter une demande en attente, exactement une fois (le solde ne peut pas être déduit deux fois)."""
     lv = Leave.objects.select_for_update().get(pk=lv.pk)
     if lv.status != Leave.Status.PENDING:
         raise RuleError("not_pending", "This request has already been processed.")
     if approve:
-        validate_leave(lv)                     # dates may have become invalid since the request
+        validate_leave(lv)                     # les dates peuvent être devenues invalides depuis la demande
         lv.status = Leave.Status.APPROVED
     else:
         lv.status = Leave.Status.REJECTED
@@ -198,9 +199,9 @@ def cancel_leave(lv: Leave, by_employee: bool) -> Leave:
     return lv
 
 
-# ------------------------------------------------------------------------------- attendance
-def clock(emp: Employee, now: datetime | None = None) -> Attendance:
-    """First call of the day records the arrival, the second the departure."""
+# ------------------------------------------------------------------------------- pointage
+def clock(emp: EmployeeProfile, now: datetime | None = None) -> Attendance:
+    """Premier appel de la journée enregistre l'arrivée, le second le départ."""
     now = timezone.localtime(now) if now else timezone.localtime()
     today = now.date()
     if employee_state(emp, today) == "on_leave":
@@ -220,10 +221,10 @@ def clock(emp: Employee, now: datetime | None = None) -> Attendance:
 
 
 def day_sheet(on: date, company_id: int | None = None) -> list[dict]:
-    """Attendance of every active employee on one day: present / absent / on_leave / not_recorded."""
-    qs = Employee.objects.filter(status=Employee.Status.ACTIVE, hire_date__lte=on).select_related("service")
+    """Pointage de chaque employé actif sur une journée : présent / absent / en congé / non pointé."""
+    qs = EmployeeProfile.objects.filter(status=EmployeeProfile.Status.ACTIVE, hire_date__lte=on).select_related("service", "user")
     if company_id is not None:
-        qs = qs.filter(company_id=company_id)
+        qs = qs.filter(user__company_id=company_id)
     emps = qs
     recs = {a.employee_id: a for a in Attendance.objects.filter(date=on)}
     on_leave = set(Leave.objects.filter(status=Leave.Status.APPROVED, start_date__lte=on, end_date__gte=on)
@@ -236,13 +237,13 @@ def day_sheet(on: date, company_id: int | None = None) -> list[dict]:
     return rows
 
 
-# ------------------------------------------------------------------------------- payroll
+# ------------------------------------------------------------------------------- paie
 def compute_payslip(p: Payslip) -> Payslip:
-    """Fill a payslip for its employee and month (bonus and advance are kept as entered).
+    """Remplit un bulletin de paie pour son employé et son mois (bonus et avance sont conservés tels quels).
 
-    base     = contract salary, pro rata of the calendar days covered by the contract this month
-    absences = (days marked absent + unpaid leave working days) x monthly salary / 30
-    gross    = base + bonus - absences;   social security = 9 % of gross;   net = gross - social security - advance
+    base     = salaire mensuel exact du contrat
+    absences = (jours d'absence + jours de congé sans solde) x salaire mensuel / jours de référence de l'entreprise
+    brut     = base + prime - absences ;   cotisation sociale = 9 % du brut ;   net = brut - cotisation sociale - avance
     """
     first, last = month_bounds(p.period)
     p.period = first
@@ -250,13 +251,16 @@ def compute_payslip(p: Payslip) -> Payslip:
                 .filter(Q(end_date__isnull=True) | Q(end_date__gte=first)).order_by("-start_date").first())
     if contract is None:
         raise RuleError("no_contract", "No contract covers this month.")
+    company = contract.employee.company
+    if company is None:
+        raise RuleError("company_required", "The employee must be attached to a company.")
     covered_from = max(first, contract.start_date)
     covered_to = min(last, contract.end_date) if contract.end_date else last
     covered = (covered_to - covered_from).days + 1
-    month_days = (last - first).days + 1
     p.contract_type = contract.type
     p.prorata_days = covered
-    p.base_salary = money(contract.monthly_salary * covered / month_days)
+    p.base_salary = contract.monthly_salary
+    p.monthly_working_days = company.monthly_working_days
     p.absence_days = Attendance.objects.filter(employee=p.employee, status=Attendance.Status.ABSENT,
                                                date__gte=covered_from, date__lte=covered_to).count()
     unpaid = 0
@@ -264,7 +268,7 @@ def compute_payslip(p: Payslip) -> Payslip:
                                        start_date__lte=covered_to, end_date__gte=covered_from):
         unpaid += working_days(max(lv.start_date, covered_from), min(lv.end_date, covered_to))
     p.unpaid_leave_days = unpaid
-    daily = contract.monthly_salary / Decimal(R("DAYS_FOR_DAILY_RATE"))
+    daily = contract.monthly_salary / Decimal(p.monthly_working_days)
     p.absence_deduction = money(daily * (p.absence_days + unpaid))
     p.gross = money(max(p.base_salary + p.bonus - p.absence_deduction, Decimal(0)))
     p.social_security = money(p.gross * Decimal(R("SOCIAL_SECURITY_RATE")))
@@ -274,13 +278,13 @@ def compute_payslip(p: Payslip) -> Payslip:
 
 @transaction.atomic
 def generate_payroll(period: date, company_id: int | None = None) -> dict:
-    """Create or refresh the draft payslips of a month for every employee with a contract in it."""
+    """Crée ou rafraîchit les brouillons de bulletins de paie d'un mois pour chaque employé ayant un contrat."""
     first, last = month_bounds(period)
     created = updated = skipped = 0
-    emps = Employee.objects.filter(contracts__archived=False, contracts__start_date__lte=last).filter(
+    emps = EmployeeProfile.objects.filter(contracts__archived=False, contracts__start_date__lte=last).filter(
         Q(contracts__end_date__isnull=True) | Q(contracts__end_date__gte=first)).distinct()
     if company_id is not None:
-        emps = emps.filter(company_id=company_id)
+        emps = emps.filter(user__company_id=company_id)
     for emp in emps:
         p = Payslip.objects.filter(employee=emp, period=first).first()
         if p and p.status == Payslip.Status.VALIDATED:
